@@ -8,7 +8,7 @@ function html(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-export function card(view) {
+export function card(view, brief) {
   const { request, status, resolution } = view
   const waiting = status === 'waiting'
   const sources = request.evidence.map(({ id, revision }) => {
@@ -50,6 +50,8 @@ button:hover { background: #07342f }
 <h2>${waiting ? 'What this unblocks' : 'Unblocked'}</h2>
 <p>The team can draft the export brief with the selected audience.</p>
 ${action}
+${brief ? `<h2>Export brief · ${html(brief.status)}</h2>
+<p>${html(brief.draft ?? 'Refresh to check for a result.')}</p>` : ''}
 </main>
 <p><small>Local pilot · Synthetic evidence · No changes to export permissions</small></p>
 </html>`

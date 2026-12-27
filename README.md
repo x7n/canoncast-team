@@ -1,6 +1,9 @@
 # canoncast-team
 Canon Cast team workspace and cross-team coordination
 
+
+For the private Slack-to-Codex alpha, see [setup and mock rehearsal](SLACK.md).
+
 ## Daily Work · Needs you
 
 This local [handoff pilot](https://github.com/x7n/canoncast-team/issues/1)
