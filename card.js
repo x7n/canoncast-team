@@ -1,5 +1,7 @@
 // Synthetic summaries for the waiting-run fixture, keyed by exact source revision.
 const evidence = new Map([
+  ['plan@4', 'Marketing reserved the next newsletter for the beta announcement.'],
+  ['survey@1', 'Pilot customers asked for a live webinar with time for questions.'],
   ['ticket@3', 'The export ticket limits CSV downloads to editors.'],
   ['note@2', 'The review note asks to include viewers as well.'],
 ])
@@ -11,6 +13,7 @@ function html(value) {
 export function card(view) {
   const { request, status, resolution } = view
   const waiting = status === 'waiting'
+  const launch = request.decisionId === 'channel'
   const sources = request.evidence.map(({ id, revision }) => {
     const summary = evidence.get(id + '@' + revision)
     return `<li><b>${html(id)} · v${html(revision)}</b> ${html(summary ?? 'Summary unavailable.')}</li>`
@@ -20,7 +23,7 @@ export function card(view) {
         ${request.options.map((option, i) =>
           `<button formaction="./${i}">${html(option)}</button>`).join('')}
       </fieldset></form>`
-    : `<p>Selected scope <strong>${html(resolution.option)}</strong></p>`
+    : `<p>${launch ? 'Selected channel' : 'Selected scope'} <strong>${html(resolution.option)}</strong></p>`
 
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -48,9 +51,10 @@ button:hover { background: #07342f }
 <h1>${html(request.question)}</h1>
 <h2>Evidence</h2><ul>${sources.join('')}</ul>
 <h2>${waiting ? 'What this unblocks' : 'Unblocked'}</h2>
-<p>The team can draft the export brief with the selected audience.</p>
+<p>${launch ? 'The launch team can prepare the announcement for the selected channel.' : 'The team can draft the export brief with the selected audience.'}</p>
 ${action}
 </main>
-<p><small>Local pilot · Synthetic evidence · No changes to export permissions</small></p>
+<p><small>Local pilot · Synthetic evidence · No external changes</small></p>
+<a href="/slack/" rel="noreferrer">Check simulated Slack</a>
 </html>`
 }
