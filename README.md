@@ -70,9 +70,11 @@ form submission in a real browser.
 
 ## Optional one-shot export brief
 
-Use a new private directory outside any checkout. Keep it on local disk,
+### Shared CLI prerequisites
+
+Keep each trial in a new private directory outside any checkout on local disk,
 under one trusted operator, with the database and receipt together. Never
-point this at a live pilot or reuse, edit, copy, restore or share its files.
+edit, copy, restore or share its files.
 Use the merged core build above and trusted Codex CLI (tested with 0.179.0)
 with an existing authorized OpenAI login. The CLI runs locally and sends
 the synthetic prompt to OpenAI. Model usage may incur charges. The job
@@ -81,6 +83,12 @@ audience as decision inputs. It runs ephemeral and read-only with shell,
 apps, web search and subagents disabled, in a fresh job directory with
 a 90 second direct child timeout. No external posting or permission changes.
 Treat returned text as untrusted. Keep event logs private.
+
+### Bearer-link demo only
+
+For Slack, follow [the private trial steps](SLACK.md#run-only-when-ready-to-send)
+for dispatch, result display and recovery. Never run the bearer-link demo
+against a Slack directory. The following procedure uses a separate demo.
 
 ```sh
 trial=$(mktemp -d)

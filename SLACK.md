@@ -13,13 +13,12 @@ git clone https://github.com/x7n/canoncast.git core
 git -C core checkout --detach 7006df2
 export CORE_DIR="$PWD/core"
 (cd core && npm ci && npm run build)
-git clone https://github.com/x7n/canoncast-team.git team
+git clone --branch x7n/fix-private-alpha-slack https://github.com/x7n/canoncast-team.git team
 cd team
 npm ci && npm run check && npm test
 ```
 
-Before merge check out the draft branch in team first. Stop here for the
-offline rehearsal. Tests use temporary SQLite files, locally signed mock
+After merge omit the draft branch flag. Stop here for the mock rehearsal. Tests use temporary SQLite files, locally signed mock
 Slack responses and simulated Codex events. They exercise reviewer denial,
 evidence, competing submissions, restart, dispatch races and escaped output.
 CI runs syntax and card tests only.
@@ -110,7 +109,7 @@ secret manager. Never commit, log or paste credentials or identifiers into chat.
    and a second status-only message. Delivery is best effort, without retries.
    Check stderr for failure. A failed post cannot undo the recorded decision.
 5. While the server runs, use a separate trusted shell with CORE_DIR and
-   the authorized Codex CLI from [the runner instructions](README.md#optional-one-shot-export-brief).
+   the authorized Codex CLI from [shared CLI prerequisites](README.md#shared-cli-prerequisites).
    **`node brief.js "$HOME/alpha-trial"` authorizes a potentially billable
    OpenAI request.** No Slack secrets are needed in that shell. Refresh
    the reviewer card for the receipt status and untrusted draft. Slack
