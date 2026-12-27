@@ -5,7 +5,6 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DecisionGate, fixture, start } from './server.js'
-import { card } from './card.js'
 
 async function setup(t) {
   const dir = mkdtempSync(join(tmpdir(), 'daily-work-'))
@@ -75,13 +74,4 @@ test('an outstanding form cannot resolve a revised request', async t => {
   assert.equal((await post(reviewer + '0')).status, 409)
   assert.equal((await fetch(reviewer)).status, 409)
   assert.equal(gate.view(fixture.request.runId, fixture.request.reviewer).status, 'waiting')
-})
-
-test('escape text and withhold summaries for mismatched evidence revisions', () => {
-  const page = card({ ...fixture, request: {
-    ...fixture.request, question: '<script>', evidence: [{ id: 'note', revision: '3' }],
-  } })
-  assert.match(page, /&lt;script&gt;/)
-  assert.match(page, /Summary unavailable/)
-  assert.doesNotMatch(page, /include viewers/)
 })

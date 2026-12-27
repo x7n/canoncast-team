@@ -56,3 +56,11 @@ For a human trial record the time from offering the waiting card to seeing
 teammate could state what was unblocked. Keep only aggregate observations.
 Stop if access differs from the expected role. Automated run time cannot
 substitute for human decision wait.
+
+## Checks
+
+GitHub Actions runs syntax checks and `npm run test:card` against a synthetic
+authorized view. It has no access to private core. Run `npm test` with
+`CORE_DIR` as above for the full suite, including HTTP authorization,
+stale submissions and SQLite resume. Run the browser steps above to verify
+form submission in a real browser.
