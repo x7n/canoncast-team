@@ -1,0 +1,173 @@
+import { generateKeyPairSync, sign } from 'node:crypto'
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { request } from 'node:http'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { dispatch } from './dispatch.js'
+import { pilot } from './pilot.js'
+
+const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const encode = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+const origin = 'https://pilot.example'
+const env = { PILOT_ORIGIN: origin, SLACK_TEAM_ID: 'TTEST', SLACK_REVIEWER_ID: 'UTEST',
+  SLACK_CHANNEL_ID: 'CTEST', SLACK_CLIENT_ID: 'client', SLACK_CLIENT_SECRET: 'secret',
+  SLACK_BOT_TOKEN: 'xoxb-test' }
+const team = 'https://slack.com/team_id'
+const user = 'https://slack.com/user_id'
+
+async function setup(t, existing) {
+  const dir = existing ?? mkdtempSync(join(tmpdir(), 'alpha-'))
+  if (!existing) t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const messages = []
+  const mock = { [team]: 'TTEST', [user]: 'UTEST', sub: 'UTEST' }
+  const { server, announce } = await pilot(env, dir, async (url, { headers, body }) => {
+    if (url === 'https://slack.com/openid/connect/keys')
+      return Response.json({ keys: [{ kid: 'test', ...publicKey.export({ format: 'jwk' }) }] })
+    const fields = Object.fromEntries(body)
+    const ok = result => Response.json({ ok: true, ...result })
+    switch (url) {
+      case 'https://slack.com/api/auth.test':
+        return ok({ team_id: mock[team] })
+      case 'https://slack.com/api/chat.postMessage':
+        assert.equal(headers.Authorization, 'Bearer xoxb-test')
+        messages.push(fields)
+        return ok({})
+      case 'https://slack.com/api/openid.connect.token': {
+        assert.equal(fields.client_secret, 'secret')
+        assert.match(fields.code, /^(test|second)$/)
+        if (mock.delay) await new Promise(resolve => setTimeout(resolve, 20))
+        assert.equal(fields.redirect_uri, origin + '/callback')
+        const claims = { iss: 'https://slack.com', aud: 'client', exp: Date.now()/1000 + 60, ...mock }
+        const data = encode({ alg: 'RS256', kid: 'test' }) + '.' + encode(claims)
+        const signature = sign('RSA-SHA256', Buffer.from(data), privateKey).toString('base64url')
+        return ok({ access_token: 'private', id_token: data + '.' + (mock.signature || signature) })
+      }
+      case 'https://slack.com/api/openid.connect.userInfo':
+        assert.equal(headers.Authorization, 'Bearer private')
+        return ok(mock)
+      default: assert.fail(url)
+    }
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => server.close())
+  await announce()
+  const path = messages[0].text.match(/https:\/\/pilot\.example(\/review\/[a-f0-9-]{36}\/)/)[1]
+  assert.deepEqual(messages, [{ channel: 'CTEST', unfurl_links: 'false', unfurl_media: 'false',
+    text: (existing ? 'Run resumed. <' : 'Decision waiting. <') + origin + path + '|Review in Daily Work>' }])
+
+  function visit(path, cookie = '', from) {
+    return new Promise((resolve, reject) => {
+      request({ host: '127.0.0.1', port: server.address().port, path,
+        method: from ? 'POST' : 'GET', headers: { host: 'pilot.example', cookie,
+          ...(from && { origin: from }) } }, async res => {
+        let body = ''
+        for await (const chunk of res) body += chunk
+        resolve({ policy: res.headers["referrer-policy"], status: res.statusCode, body, location: res.headers.location,
+          cookie: res.headers['set-cookie']?.[0].split(';')[0] })
+      }).on('error', reject).end()
+    })
+  }
+  const start = await visit(path)
+  const auth = new URL(start.location)
+  assert.equal(auth.origin + auth.pathname, 'https://slack.com/openid/connect/authorize')
+  mock.nonce = auth.searchParams.get('nonce')
+  const callback = '/callback?code=test&state=' + auth.searchParams.get('state')
+  return { dir, server, mock, path, visit, callback, cookie: start.cookie, messages }
+}
+
+test('reviewer session rechecks Slack before submitting, resumes once and reads stored choice', async t => {
+  const { mock, path, visit, callback, cookie, messages } = await setup(t)
+  assert.equal((await visit(callback)).status, 403)
+  const login = await visit(callback, cookie)
+  assert.equal(login.location, path)
+  assert.ok(login.cookie && login.cookie !== cookie)
+  assert.equal((await visit(callback, cookie)).status, 403)
+  assert.equal((await visit(path + '0', '', origin)).status, 403)
+  const card = await visit(path, login.cookie)
+  assert.equal(card.policy, 'same-origin')
+  assert.match(card.body, /limits CSV downloads/)
+  assert.doesNotMatch(card.body, /reviewer-1/)
+  const submit = i => visit(path + i, login.cookie, origin)
+  assert.equal((await visit(path + '0', login.cookie, 'https://elsewhere.example')).status, 403)
+  mock[team] = 'TOTHER'
+  assert.equal((await submit(1)).status, 403)
+  mock[team] = 'TTEST'
+  mock[user] = mock.sub = 'UOTHER'
+  assert.equal((await visit(path, login.cookie)).status, 403)
+  assert.equal((await submit(0)).status, 403)
+  mock[user] = mock.sub = 'UTEST'
+  mock.ok = false
+  assert.equal((await submit(1)).status, 503)
+  mock.ok = true
+  assert.equal(messages.length, 1)
+  assert.equal((await submit(1)).status, 303)
+  assert.equal((await submit(0)).status, 409)
+  assert.match((await visit(path, login.cookie)).body, /Selected scope <strong>viewers/)
+  assert.deepEqual(messages.slice(1), [{ channel: 'CTEST', text: 'Run resumed.',
+    unfurl_links: 'false', unfurl_media: 'false' }])
+})
+
+for (const field of ['signature', 'state', 'nonce', 'aud', 'sub', team]) {
+  test('denies mismatched ' + field, async t => {
+    const { visit, mock, callback, cookie } = await setup(t)
+    mock[field] = 'wrong'
+    const result = await visit(callback + (field === 'state' ? 'wrong' : ''), cookie)
+    assert.equal(result.status, 403)
+    assert.equal(result.cookie, undefined)
+  })
+}
+
+test('abandoned sign-ins do not exhaust capacity or invalidate a pending login', async t => {
+  const { visit, path, callback, cookie } = await setup(t)
+  const tab = await visit(path, cookie)
+  assert.equal(tab.cookie, undefined)
+  assert.equal(new URL(tab.location).searchParams.get('state'), callback.split('state=')[1])
+  for (let i = 0; i < 1002; i++) assert.equal((await visit(path)).status, 303)
+  assert.equal((await visit(callback, cookie)).location, path)
+})
+
+test('only one concurrent callback can consume the shared browser login', async t => {
+  const { mock, callback, visit, cookie } = await setup(t)
+  mock.delay = true
+  const replies = await Promise.all([visit(callback, cookie),
+    visit(callback.replace('code=test', 'code=second'), cookie)])
+  assert.deepEqual(replies.map(r => r.status).sort(), [303, 403])
+  assert.equal(replies.filter(r => r.cookie).length, 1)
+})
+
+test('Slack decision survives restart, dispatch retries and private result refresh', async t => {
+  const first = await setup(t)
+  const { dir, server, path, visit, callback, cookie } = first
+  const login = await visit(callback, cookie)
+  const replies = await Promise.all([1, 1, 1].map(i => visit(path + i, login.cookie, origin)))
+  assert.deepEqual(replies.map(r => r.status).sort(), [303, 409, 409])
+  assert.match((await visit(path, login.cookie)).body, /pending dispatch/)
+  server.close()
+  await once(server, 'close')
+  await assert.rejects(pilot({ ...env, SLACK_REVIEWER_ID: 'UOTHER' }, dir), /configuration changed/)
+  const next = await setup(t, dir)
+  assert.equal((await next.visit(next.path + '0', login.cookie, origin)).status, 403)
+  const active = await next.visit(next.callback, next.cookie)
+  assert.equal((await next.visit(next.path + '0', active.cookie, origin)).status, 409)
+  let calls = 0
+  const run = (job, cwd, fd) => {
+    calls++
+    assert.equal(job.option, 'viewers')
+    for (const event of [
+      { type: 'thread.started', thread_id: 'test' },
+      { type: 'item.completed', item: { type: 'agent_message', phase: 'final_answer', text: '<draft>' } },
+      { type: 'turn.completed' },
+    ]) writeSync(fd, JSON.stringify(event) + '\n')
+  }
+  await Promise.all([dispatch(dir, run), dispatch(dir, run)])
+  assert.equal(calls, 1)
+  const refresh = () => next.visit(next.path, active.cookie)
+  assert.match((await refresh()).body, /<strong>viewers[\s\S]*completed[\s\S]*&lt;draft&gt;/)
+  next.mock[user] = 'UOTHER'
+  assert.equal((await refresh()).body, 'Access denied')
+  assert.equal(next.messages.length, 1)
+})

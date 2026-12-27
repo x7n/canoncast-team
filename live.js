@@ -1,0 +1,13 @@
+import { once } from 'node:events'
+import { pilot } from './pilot.js'
+
+try {
+  const { server, announce } = await pilot(process.env, process.argv[2])
+  server.listen(3100, '127.0.0.1')
+  await once(server, 'listening')
+  await announce()
+  console.log('Pilot listening on loopback port 3100. Stop with Ctrl+C.')
+} catch {
+  console.error('Pilot startup failed. Check environment, port and Slack access.')
+  process.exit(1)
+}

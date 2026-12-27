@@ -41,6 +41,29 @@ function launch({ id, option }, cwd, stdout) {
   })
 }
 
+function briefJob({ request, resolution }) {
+  const { version, decisionId, revision, option } = resolution
+  return { id: ['brief', version, request.runId, decisionId, revision].join(':'), option }
+}
+
+function jobDir(dir, id) {
+  return join(dir, id.replaceAll(':', '-'))
+}
+
+// Called only after reviewer authorization. A refresh must never claim work.
+export function briefStatus(dir, view) {
+  const job = briefJob(view)
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='brief_jobs'").get() ||
+        !db.prepare('SELECT 1 FROM brief_jobs WHERE id=? AND scope=?').get(job.id, job.option))
+      return { status: 'pending dispatch' }
+  } finally {
+    db.close()
+  }
+  return reconcile(join(jobDir(dir, job.id), 'events.jsonl'), job)
+}
+
 export async function dispatch(dir, run = launch) {
   const path = join(dir, 'decision.sqlite')
   const { runId, reviewer } = fixture.request
@@ -55,9 +78,8 @@ export async function dispatch(dir, run = launch) {
       !['editors', 'viewers'].includes(view.resolution.option)) return { status: 'blocked' }
 
   // Core never revises a resumed run. The committed decision doubles as pending work.
-  const { version, decisionId, revision, option } = view.resolution
-  const id = ['brief', version, runId, decisionId, revision].join(':')
-  const job = { id, option }
+  const job = briefJob(view)
+  const { id, option } = job
   const db = new DatabaseSync(path)
   let claimed
   try {
@@ -71,7 +93,7 @@ export async function dispatch(dir, run = launch) {
     db.close()
   }
 
-  const cwd = join(dir, id.replaceAll(':', '-'))
+  const cwd = jobDir(dir, id)
   const file = join(cwd, 'events.jsonl')
   if (claimed) {
     mkdirSync(cwd, { mode: 0o700 })
