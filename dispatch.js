@@ -1,3 +1,4 @@
+import { pilotInput, restorePrompt } from './restore.js'
 import { spawn } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -23,15 +24,14 @@ function reconcile(file, job) {
   return { ...receipt, status: 'started' }
 }
 
-function launch({ id, option }, cwd, stdout) {
+function launch(job, cwd, stdout, prompt) {
   const args = ['exec', '--json', '--ephemeral', '--ignore-user-config',
     '--skip-git-repo-check', '--no-subagents', '--sandbox', 'read-only',
     ...['shell_tool', 'unified_exec', 'apps', 'computer_use', 'image_generation',
       'view_image', 'mcp_connection_sharing'].flatMap(name => ['--disable', name]),
     '-c', 'mcp_servers={}', '-c', 'web_search="disabled"',
     '-c', 'model_provider="openai"', '-c', 'model_reasoning_effort="low"',
-    `Synthetic job ${id}. Without tools, draft one short sentence for an export brief ` +
-    `for ${option} only. Do not imply permissions changed. Return only the sentence.`]
+    prompt]
   const { HOME, PATH, CODEX_HOME } = process.env
   return new Promise(resolve => {
     const child = spawn('codex', args, { cwd, env: { HOME, PATH, CODEX_HOME },
@@ -66,7 +66,16 @@ export function briefStatus(dir, view) {
 
 export async function dispatch(dir, run = launch) {
   const path = join(dir, 'decision.sqlite')
-  const { runId, reviewer } = fixture.request
+  let input
+  try {
+    input = JSON.parse(readFileSync(join(dir, 'pilot.json'), 'utf8')).input
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+  if (input !== undefined && !isDeepStrictEqual(input, pilotInput('offerbound-19')))
+    return { status: 'blocked' }
+  const request = input?.request ?? fixture.request
+  const { runId, reviewer } = request
   const gate = new DecisionGate(path)
   let view
   try {
@@ -74,12 +83,15 @@ export async function dispatch(dir, run = launch) {
   } finally {
     gate.close()
   }
-  if (view?.status !== 'resumed' || !isDeepStrictEqual(view.request, fixture.request) ||
-      !['editors', 'viewers'].includes(view.resolution.option)) return { status: 'blocked' }
+  if (view?.status !== 'resumed' || !isDeepStrictEqual(view.request, request) ||
+      !(input ? request.options : ['editors', 'viewers']).includes(view.resolution.option)) return { status: 'blocked' }
 
   // Core never revises a resumed run. The committed decision doubles as pending work.
   const job = briefJob(view)
   const { id, option } = job
+  const prompt = input ? restorePrompt(input, option) :
+    `Synthetic job ${id}. Without tools, draft one short sentence for an export brief ` +
+    `for ${option} only. Do not imply permissions changed. Return only the sentence.`
   const db = new DatabaseSync(path)
   let claimed
   try {
@@ -99,7 +111,7 @@ export async function dispatch(dir, run = launch) {
     mkdirSync(cwd, { mode: 0o700 })
     const fd = openSync(file, 'wx', 0o600)
     try {
-      await run(job, cwd, fd)
+      await run(job, cwd, fd, prompt)
     } finally {
       closeSync(fd)
     }
