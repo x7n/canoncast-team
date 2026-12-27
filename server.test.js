@@ -75,3 +75,16 @@ test('an outstanding form cannot resolve a revised request', async t => {
   assert.equal((await fetch(reviewer)).status, 409)
   assert.equal(gate.view(fixture.request.runId, fixture.request.reviewer).status, 'waiting')
 })
+
+test('concurrent submissions persist one scope across a Daily Work restart', async t => {
+  const { reviewer, post, path } = await setup(t)
+  const choices = [0, 0, 1, 1]
+  const codes = await Promise.all(choices.map(async i => (await post(reviewer + i)).status))
+  const winner = fixture.request.options[choices[codes.indexOf(303)]]
+  assert.deepEqual(codes.sort(), [303, 409, 409, 409])
+  const reopened = start(path)
+  await once(reopened.server, 'listening')
+  t.after(() => reopened.server.close())
+  const url = 'http://' + reopened.server.host + '/' + reopened.reviewerKey + '/'
+  assert.ok((await (await fetch(url)).text()).includes('<strong>' + winner + '</strong>'))
+})

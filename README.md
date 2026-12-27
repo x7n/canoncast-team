@@ -13,7 +13,7 @@ Core supplies the evidence references and restricts the whole view to the review
 ### Start on a trusted computer
 
 Use Node 22.17+ on 22.x or Node 24+, npm and a trusted local checkout of
-[core PR #8](https://github.com/x7n/canoncast/pull/8) at `a644b95`. The build is loaded as executable code. Review it
+[merged core PR #8](https://github.com/x7n/canoncast/pull/8) at `7006df2`. The build is loaded as executable code. Review it
 before running. From this repository, adjust the path to your separate checkout.
 
 ```sh
@@ -64,3 +64,50 @@ authorized view. It has no access to private core. Run `npm test` with
 `CORE_DIR` as above for the full suite, including HTTP authorization,
 stale submissions and SQLite resume. Run the browser steps above to verify
 form submission in a real browser.
+
+## Optional one-shot export brief
+
+Use a new private directory outside any checkout. Keep it on local disk,
+under one trusted operator, with the database and receipt together. Never
+point this at a live pilot or reuse, edit, copy, restore or share its files.
+Use the merged core build above and trusted Codex CLI (tested with 0.179.0)
+with an existing authorized OpenAI login. The CLI runs locally and sends
+the synthetic prompt to OpenAI. Model usage may incur charges. The job
+asks for one sentence and includes only a fixed job ID and allowlisted
+audience as decision inputs. It runs ephemeral and read-only with shell,
+apps, web search and subagents disabled, in a fresh job directory with
+a 90 second direct child timeout. No external posting or permission changes.
+Treat returned text as untrusted. Keep event logs private.
+
+```sh
+trial=$(mktemp -d)
+npm run demo -- "$trial"
+# Submit as reviewer, then stop the server with Ctrl+C.
+node brief.js "$trial"
+```
+
+The last command explicitly authorizes dispatch. Without it, a saved
+decision stays available indefinitely. Restart the demo with the same
+directory for fresh links and saved state. Repeat the last command with
+that directory to recover or check status. The default in-memory demo
+still discards everything. The card shows decision state only.
+
+* **blocked** means no matching resumed fixture. Core authorizes the
+  reviewer and validates the saved resolution. The immutable resumed
+  decision is the pending work, including after a crash before claim.
+* A SQLite primary key over job kind, schema version, run, decision and
+  revision permits at most one launch attempt per intact database across
+  processes. Scope comes from the committed decision. The claim commits
+  before spawning. A crash in that gap can lose the launch.
+* Codex writes JSONL directly to the job file. **unknown** means no usable
+  thread receipt. **started** records local thread creation, without
+  proof of provider acceptance or success. **completed** requires a final
+  answer and terminal turn completion. Check again for late writes.
+  For missing or ambiguous results, inspect the private events and stop
+  for manual investigation. Never clear the claim to retry. Errors after
+  claim, including missing CLI or timeout, can leave work unresolved.
+  There is no automatic redelivery, exactly-once execution, provider
+  deduplication, power-loss guarantee or background supervisor.
+
+Full local tests use file-backed core and substitute a process that exits
+after writing simulated events. CI checks syntax and the card only.
