@@ -33,3 +33,19 @@ test('escape text and withhold summaries for mismatched evidence revisions', () 
   assert.match(page, /Summary unavailable/)
   assert.doesNotMatch(page, /include viewers/)
 })
+
+import { slack } from './slack.js'
+import { launch } from './scenario.js'
+
+test('Slack only links to private entry and launch details stay on the card', () => {
+  for (const status of ['waiting', 'resumed']) {
+    const page = slack(status)
+    assert.match(page, status === 'waiting' ? /Needs you/ : /Run resumed/)
+    assert.deepEqual([...page.matchAll(/href="([^"]*)"/g)].map(m => m[1]), ['/review/'])
+    assert.doesNotMatch(page, /<form|webinar|newsletter|reviewer-2|run-2|beta/)
+  }
+  const page = card({ request: launch, status: 'waiting' })
+  assert.match(page, /Marketing reserved/)
+  assert.match(page, /Pilot customers/)
+  assert.doesNotMatch(page, /export brief/)
+})
