@@ -43,6 +43,8 @@ test('reviewer sees the handoff, chooses once and reads the persisted resume', a
   const { reviewer, viewer, post, path } = await setup(t)
   const page = await fetch(reviewer)
   assert.equal(page.headers.get('cache-control'), 'no-store')
+  // A no-referrer policy makes Chromium send a null Origin on form POST.
+  assert.equal(page.headers.get('referrer-policy'), 'same-origin')
   const body = await page.text()
   for (const text of [fixture.request.question, 'ticket · v3', 'note · v2', 'draft the export brief',
     'formaction="./0">editors', 'formaction="./1">viewers']) assert.ok(body.includes(text), text)

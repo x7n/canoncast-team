@@ -13,11 +13,11 @@ Core supplies the evidence references and restricts the whole view to the review
 ### Start on a trusted computer
 
 Use Node 22.17+ on 22.x or Node 24+, npm and a trusted local checkout of
-the core decision branch. The build is loaded as executable code. Review it
+[core PR #8](https://github.com/x7n/canoncast/pull/8) at `a644b95`. The build is loaded as executable code. Review it
 before running. From this repository, adjust the path to your separate checkout.
 
 ```sh
-export CORE_DIR="$(cd ../canoncast && pwd)"
+export CORE_DIR="../canoncast"
 (cd "$CORE_DIR" && npm ci && npm run build)
 npm ci
 npm run check
