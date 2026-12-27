@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { pilot } from './pilot.js'
 
 try {
-  const { server, announce } = await pilot(process.env, process.argv[2])
+  const { server, announce } = await pilot(process.env, process.argv[2], fetch, process.argv[3])
   server.listen(3100, '127.0.0.1')
   await once(server, 'listening')
   await announce()

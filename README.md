@@ -77,7 +77,7 @@ under one trusted operator, with the database and receipt together. Never
 edit, copy, restore or share its files.
 Use the merged core build above and trusted Codex CLI (tested with 0.179.0)
 with an existing authorized OpenAI login. The CLI runs locally and sends
-the synthetic prompt to OpenAI. Model usage may incur charges. The job
+the selected prompt to OpenAI. Model usage may incur charges. The default export job
 asks for one sentence and includes only a fixed job ID and allowlisted
 audience as decision inputs. It runs ephemeral and read-only with shell,
 apps, web search and subagents disabled, in a fresh job directory with

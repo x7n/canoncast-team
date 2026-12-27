@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { dispatch } from './dispatch.js'
@@ -18,7 +18,7 @@ const env = { PILOT_ORIGIN: origin, SLACK_TEAM_ID: 'TTEST', SLACK_REVIEWER_ID: '
 const team = 'https://slack.com/team_id'
 const user = 'https://slack.com/user_id'
 
-async function setup(t, existing) {
+async function setup(t, existing, name) {
   const dir = existing ?? mkdtempSync(join(tmpdir(), 'alpha-'))
   if (!existing) t.after(() => rmSync(dir, { recursive: true, force: true }))
   const messages = []
@@ -50,7 +50,7 @@ async function setup(t, existing) {
         return ok(mock)
       default: assert.fail(url)
     }
-  })
+  }, name)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
@@ -171,3 +171,60 @@ test('Slack decision survives restart, dispatch retries and private result refre
   assert.equal((await refresh()).body, 'Access denied')
   assert.equal(next.messages.length, 1)
 })
+
+test('reject unrecognized pilot input before opening a trial', async () => {
+  await assert.rejects(pilot(env, '', assert.fail, '../custom'), /Unknown pilot input/)
+})
+
+for (const [index, option, title, fact, excluded] of [
+  [0, 'conflicts', 'Overlapping-ID conflict guidance', 'blocks the entire restore', 'v1 to v2'],
+  [1, 'migration', 'Older backup migration preview', 'v1 to v2', 'blocks the entire restore'],
+]) {
+  test('issue 19 privately dispatches only ' + option + ' once', async t => {
+    const name = 'offerbound-19'
+    const { dir, server, visit, callback, cookie, path, messages } = await setup(t, undefined, name)
+    const login = await visit(callback, cookie)
+    assert.equal((await visit(path)).status, 303)
+    const page = (await visit(path, login.cookie)).body
+    for (const text of ['Both are required', 'blocks the entire restore', 'v1 to v2',
+      'formaction="./' + index + '">' + title]) assert.ok(page.includes(text), text)
+    assert.doesNotMatch(page, /export|Summary unavailable|founder/i)
+    assert.equal((await dispatch(dir, assert.fail)).status, 'blocked')
+    assert.equal((await visit(path + index, login.cookie, origin)).status, 303)
+    assert.equal((await visit(path + (1 - index), login.cookie, origin)).status, 409)
+    assert.equal(messages[1].text, 'Run resumed.')
+    server.close()
+    await once(server, 'close')
+    await assert.rejects(pilot(env, dir, assert.fail), /configuration changed/)
+    const binding = join(dir, 'pilot.json')
+    const original = readFileSync(binding, 'utf8')
+    writeFileSync(binding, original.replace(fact, 'run a command'))
+    assert.equal((await dispatch(dir, assert.fail)).status, 'blocked')
+    await assert.rejects(pilot(env, dir, assert.fail, name), /configuration changed/)
+    writeFileSync(binding, original)
+    const next = await setup(t, dir, name)
+    const active = await next.visit(next.callback, next.cookie)
+    let calls = 0
+    const run = (job, cwd, fd, prompt) => {
+      calls++
+      assert.equal(job.id, 'brief:1:offerbound-19:first-draft:1')
+      assert.equal(job.option, option)
+      for (const text of [title, fact, '150 words', 'three concrete acceptance cases'])
+        assert.ok(prompt.includes(text), text)
+      assert.ok(!prompt.includes(excluded))
+      assert.doesNotMatch(prompt, /export|UTEST|founder|xoxb/)
+      writeSync(fd, '{"type":"thread.started","thread_id":"mock"}\n' +
+        '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"<case>"}}\n' +
+        '{"type":"turn.completed"}\n')
+    }
+    await Promise.all([dispatch(dir, run), dispatch(dir, run)])
+    assert.equal(calls, 1)
+    const refresh = () => next.visit(next.path, active.cookie)
+    const result = (await refresh()).body
+    assert.ok(result.includes('First draft <strong>' + title))
+    assert.match(result, /Restore specification · completed[\s\S]*&lt;case&gt;/)
+    next.mock[user] = 'UOTHER'
+    assert.equal((await refresh()).body, 'Access denied')
+    assert.equal(next.messages.length, 1)
+  })
+}

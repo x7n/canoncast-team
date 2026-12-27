@@ -1,6 +1,6 @@
 # Private Slack-to-Codex alpha
 
-One operator, one synthetic export decision and one local directory.
+One operator, one decision (synthetic export by default) and one local directory.
 The Slack link grants no access. Only the configured reviewer can see the
 card through Slack sign-in. The operator has direct access to the files.
 
@@ -13,12 +13,12 @@ git clone https://github.com/x7n/canoncast.git core
 git -C core checkout --detach 7006df2
 export CORE_DIR="$PWD/core"
 (cd core && npm ci && npm run build)
-git clone --branch x7n/fix-private-alpha-slack https://github.com/x7n/canoncast-team.git team
+git clone https://github.com/x7n/canoncast-team.git team
 cd team
 npm ci && npm run check && npm test
 ```
 
-After merge omit the draft branch flag. Stop here for the mock rehearsal. Tests use temporary SQLite files, locally signed mock
+For a draft PR, check out its reviewed commit before testing. Stop here for the mock rehearsal. Tests use temporary SQLite files, locally signed mock
 Slack responses and simulated Codex events. They exercise reviewer denial,
 evidence, competing submissions, restart, dispatch races and escaped output.
 CI runs syntax and card tests only.
@@ -99,7 +99,7 @@ secret manager. Never commit, log or paste credentials or identifiers into chat.
    and posts current status plus a review link. A timeout can leave delivery
    uncertain. Inspect the channel before any restart.
 3. Open the link as another member and expect denial without evidence.
-   In a separate browser sign in as the reviewer. Verify the synthetic export
+   In a separate browser sign in as the reviewer. Verify the chosen pilot’s
    question and evidence. The server validates Slack's signed token, binds
    sign-in to the browser and checks Slack userInfo and DecisionGate on every
    read and submission. The configured workspace and member map to the fixture
@@ -118,8 +118,34 @@ secret manager. Never commit, log or paste credentials or identifiers into chat.
    with Ctrl+C. Remove the app and revoke credentials after the trial.
 
 Live installation, actual Slack claims, browser redirects and channel delivery
-require an authorized workspace trial. No real evidence belongs in this pilot.
+require an authorized workspace trial. Keep private records out of both pilots.
 
+
+## Optional Offerbound #19 trial
+
+Use the same setup and authorization above. For step 2, choose a new
+persistent directory and run the following **only when authorized to post**.
+
+```sh
+umask 077
+mkdir "$HOME/alpha-restore-19" && npm run pilot -- "$HOME/alpha-restore-19" offerbound-19
+```
+
+The reviewer selects which specification to draft first. Overlapping-ID
+conflict guidance and older backup migration preview are both required.
+After steps 3 and 4, use a separate shell with CORE_DIR and no Slack
+credentials. Step 5 becomes **`node brief.js "$HOME/alpha-restore-19"`**.
+This sends only the selected issue-derived topic and drafting instructions
+to OpenAI. It asks for one draft of up to 150 words with three acceptance
+cases. Review the output privately. Completion does not verify its content.
+No Offerbound checkout, live issue fetch, participant records or posting
+tools are used by the job.
+
+The selector loads a reviewed snapshot from restore.js. Revision 1 is local.
+The trial pins the decision and both briefs alongside the Slack mapping.
+Restart with the same selector, original reviewed code and intact directory.
+An omitted selector starts the export pilot in an empty directory.
+Never reuse a demo or earlier trial directory for a different decision.
 
 ## Restart and ambiguous results
 

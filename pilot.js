@@ -1,3 +1,4 @@
+import { pilotInput } from './restore.js'
 import { randomUUID, createHmac, createPublicKey, verify } from 'node:crypto'
 import { createServer } from 'node:http'
 import { card } from './card.js'
@@ -10,7 +11,9 @@ import { DecisionGate, fixture } from './server.js'
 const slack = 'https://slack.com'
 const lifetime = 600_000
 
-export async function pilot(env, dir, transport = fetch) {
+export async function pilot(env, dir, transport = fetch, name) {
+  const input = pilotInput(name)
+  const request = input?.request ?? fixture.request
   const { PILOT_ORIGIN: origin, SLACK_TEAM_ID: team, SLACK_CHANNEL_ID: channel,
     SLACK_REVIEWER_ID: user, SLACK_CLIENT_ID: client_id, SLACK_CLIENT_SECRET: client_secret,
     SLACK_BOT_TOKEN: bot } = env
@@ -59,13 +62,13 @@ export async function pilot(env, dir, transport = fetch) {
   const sessions = new Map()
   // Only initialize an empty directory. Pin the Slack mapping across restarts.
   const binding = join(dir, 'pilot.json')
-  const config = JSON.stringify({ origin, team, channel, user, client_id })
+  const config = JSON.stringify({ origin, team, channel, user, client_id, input })
   if (!readdirSync(dir).length) writeFileSync(binding, config, { flag: 'wx', mode: 0o600 })
   if (readFileSync(binding, 'utf8') !== config) throw Error('Pilot configuration changed')
   const gate = new DecisionGate(join(dir, 'decision.sqlite'))
-  const { runId, reviewer, options, version, decisionId, revision } = fixture.request
+  const { runId, reviewer, options, version, decisionId, revision } = request
   try {
-    gate.pause(fixture.request)
+    gate.pause(request)
   } catch (error) {
     gate.close()
     throw error
@@ -130,8 +133,8 @@ export async function pilot(env, dir, transport = fetch) {
           session.expires <= Date.now()) return deny()
       const view = gate.view(runId, reviewer)
       if (!view) return deny()
-      if (!isDeepStrictEqual(view.request, fixture.request)) return send(409)
-      if (get) return send(200, card(view, view.status === 'resumed' ? briefStatus(dir, view) : undefined), { 'Content-Type': 'text/html; charset=utf-8' })
+      if (!isDeepStrictEqual(view.request, request)) return send(409)
+      if (get) return send(200, card(view, view.status === 'resumed' ? briefStatus(dir, view) : undefined, input), { 'Content-Type': 'text/html; charset=utf-8' })
       const result = gate.resolve({ version, runId, decisionId, revision, option: options[index] }, reviewer)
       if (result !== 'resumed') return send(result === 'unauthorized' ? 403 : 409)
       redirect(path)

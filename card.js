@@ -8,19 +8,22 @@ function html(value) {
   return String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
 }
 
-export function card(view, brief) {
+export function card(view, brief, input) {
+  const label = option => html(input ? input.briefs[option].title : option)
   const { request, status, resolution } = view
   const waiting = status === 'waiting'
   const sources = request.evidence.map(({ id, revision }) => {
-    const summary = evidence.get(id + '@' + revision)
+    const summary = input
+      ? Object.values(input.briefs).map(b => b.facts).join(' ')
+      : evidence.get(id + '@' + revision)
     return `<li><b>${html(id)} · v${html(revision)}</b> ${html(summary ?? 'Summary unavailable.')}</li>`
   })
   const action = waiting
     ? `<form method="post"><fieldset><legend>Resolve and resume</legend>
         ${request.options.map((option, i) =>
-          `<button formaction="./${i}">${html(option)}</button>`).join('')}
+          `<button formaction="./${i}">${label(option)}</button>`).join('')}
       </fieldset></form>`
-    : `<p>Selected scope <strong>${html(resolution.option)}</strong></p>`
+    : `<p>${input ? 'First draft' : 'Selected scope'} <strong>${label(resolution.option)}</strong></p>`
 
   return `<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
@@ -48,11 +51,11 @@ button:hover { background: #07342f }
 <h1>${html(request.question)}</h1>
 <h2>Evidence</h2><ul>${sources.join('')}</ul>
 <h2>${waiting ? 'What this unblocks' : 'Unblocked'}</h2>
-<p>The team can draft the export brief with the selected audience.</p>
+<p>${html(input?.consequence ?? 'The team can draft the export brief with the selected audience.')}</p>
 ${action}
-${brief ? `<h2>Export brief · ${html(brief.status)}</h2>
+${brief ? `<h2>${input ? 'Restore specification' : 'Export brief'} · ${html(brief.status)}</h2>
 <p>${html(brief.draft ?? 'Refresh to check for a result.')}</p>` : ''}
 </main>
-<p><small>Local pilot · Synthetic evidence · No changes to export permissions</small></p>
+<p><small>Local pilot · ${input ? 'Offerbound #19 · Draft only' : 'Synthetic evidence · No changes to export permissions'}</small></p>
 </html>`
 }
