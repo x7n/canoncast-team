@@ -1,22 +1,28 @@
-import { randomUUID } from 'node:crypto'
+import { pinTeamIssue, teamDecision } from '../team-issue.js'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { briefStatus, dispatchResolved, initializeJobs, runLayout } from '../dispatch.js'
-import { intake, pin } from '../layout.js'
+import { briefStatus, dispatchResolved, initializeJobs, runLayout, runTeam } from '../dispatch.js'
+import { githubRead, intake, pin } from '../layout.js'
 import { options } from './views.js'
 import { question, render } from './handoff.js'
 
 // Reuse the exact reviewed snapshot and link even if GitHub is unavailable.
-export async function dailyInput(dir, read = intake) {
+export async function dailyInput(dir, read, url) {
   const file = join(dir, 'pilot.json')
   const saved = existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).input
-  const snapshot = pin(saved ? saved.snapshot : await read())
+  const team = url !== undefined
+  const snapshot = team
+    ? pinTeamIssue(url, saved ? saved.snapshot : await (read ?? githubRead)(url))
+    : pin(saved ? saved.snapshot : await (read ?? intake)())
+  const evidenceId = team ? createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') : 'x7n.offerbound.27'
   const runId = saved ? saved.request.runId : randomUUID()
   if (!/^[0-9a-f-]{36}$/.test(runId)) throw Error('Invalid run')
-  const input = { snapshot, request: { version: 1, runId, decisionId: 'mobile', revision: 1,
-    reviewer: 'participant', question, options,
-    evidence: [{ id: 'x7n.offerbound.27', revision: snapshot.updated_at.replaceAll(':', '-') }] } }
+  const input = { snapshot, request: { version: 1, runId, decisionId: team ? 'draft' : 'mobile', revision: 1,
+    reviewer: 'participant', question: team ? teamDecision.question : question,
+    options: team ? teamDecision.options : options,
+    evidence: [{ id: evidenceId, revision: snapshot.updated_at.replaceAll(':', '-') }] } }
   if (saved) {
     // Validate before DecisionGate or any schema initializer can recreate lost state.
     const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
@@ -33,11 +39,14 @@ export async function dailyInput(dir, read = intake) {
   return input
 }
 
-export function dailyActions(dir, input, gate, runner = runLayout) {
+export function dailyActions(dir, input, gate, runner) {
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS notifications(run TEXT PRIMARY KEY, sent INTEGER NOT NULL) STRICT`)
   const { runId, version, decisionId, revision, reviewer } = input.request
+  const team = decisionId === 'draft'
+  const run = runner === undefined ? (team ? runTeam.bind(null, input.snapshot) : runLayout) : runner
+  const live = runner === undefined || runner === runLayout
   initializeJobs(db)
   db.prepare('INSERT OR IGNORE INTO notifications VALUES (?, -1)').run(runId)
   let running = false
@@ -54,7 +63,7 @@ export function dailyActions(dir, input, gate, runner = runLayout) {
         if (action) return send(404)
         const result = running && job?.status !== 'completed' ? { ...job, status: 'running' } : job
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
-          result, runner === runLayout, destination), { 'Content-Type': 'text/html; charset=utf-8' })
+          result, live, destination, team), { 'Content-Type': 'text/html; charset=utf-8' })
       }
       if (operator && action === 'notify') {
         if (notice) return send(409)
@@ -69,13 +78,13 @@ export function dailyActions(dir, input, gate, runner = runLayout) {
           return redirect(path)
         }
         db.prepare('UPDATE notifications SET sent=1 WHERE run=?').run(runId)
-      } else if (!operator && options.includes(action)) {
+      } else if (!operator && input.request.options.includes(action)) {
         if (gate.resolve({ version, runId, decisionId, revision, option: action }, reviewer) !== 'resumed')
           return send(409)
       } else if (operator && action === 'start') {
         if (!notice || job?.status !== 'pending dispatch' || running) return send(409)
         running = true
-        void dispatchResolved(dir, view, runner).catch(() => {
+        void dispatchResolved(dir, view, run).catch(() => {
           console.error('Check the original dispatch claim.')
         }).finally(() => { running = false })
       } else return send(403)

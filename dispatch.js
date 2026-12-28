@@ -1,3 +1,4 @@
+import { teamPrompt } from './team-issue.js'
 import { promptFor } from './layout.js'
 import { pilotInput, restorePrompt } from './restore.js'
 import { spawn } from 'node:child_process'
@@ -132,6 +133,10 @@ export async function dispatchResolved(dir, view, run, prompt) {
 }
 
 // Never accept caller-supplied prompt text on the browser path.
+export function runTeam(snapshot, job, cwd, fd) {
+  return launch(job, cwd, fd, teamPrompt(job.option, snapshot))
+}
+
 export function runLayout(job, cwd, fd) {
   return launch(job, cwd, fd, promptFor(job.option))
 }

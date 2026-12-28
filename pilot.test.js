@@ -7,7 +7,8 @@ import { mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { issue, promptFor } from './layout.js'
-import { dispatch } from './dispatch.js'
+import { dispatch, runLayout } from './dispatch.js'
+import { teamPrompt, issueEndpoint, pinTeamIssue } from './team-issue.js'
 import { pilot } from './pilot.js'
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -24,7 +25,7 @@ async function setup(t, existing, name, adapters) {
   if (!existing) t.after(() => rmSync(dir, { recursive: true, force: true }))
   const messages = []
   const mock = { [team]: 'TTEST', [user]: 'UTEST', sub: 'UTEST' }
-  const { server, announce, dailyURL } = await pilot(adapters ? { ...env, SLACK_OPERATOR_ID: "UOP" } : env, dir, async (url, { headers, body }) => {
+  const { server, announce, dailyURL } = await pilot(adapters ? { ...env, SLACK_OPERATOR_ID: "UOP", PILOT_ISSUE_URL: adapters.url } : env, dir, async (url, { headers, body }) => {
     if (url === 'https://slack.com/openid/connect/keys')
       return Response.json({ keys: [{ kid: 'test', ...publicKey.export({ format: 'jwk' }) }] })
     const fields = Object.fromEntries(body)
@@ -231,10 +232,11 @@ for (const [index, option, title, fact, excluded] of [
   })
 }
 
-async function dailySetup(t, runner, dir) {
-  const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, 'offerbound-27', {
-    runner, read: () => {
+async function dailySetup(t, runner, dir, data) {
+  const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, data ? 'team-issue' : 'offerbound-27', {
+    runner, url: data?.html_url, read: url => {
       assert.ok(!dir, 'restart must use the pinned snapshot')
+      if (data) { assert.equal(url, data.html_url); return data }
       return { html_url: issue, number: 27, updated_at: '2026-01-01T00:00:00Z',
         ...JSON.parse(promptFor('application').split('\n')[1]) }
     },
@@ -326,4 +328,62 @@ test('Daily Work rejects a truncated database before initialization can recreate
   writeFileSync(db, '')
   await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP' }, first.dir, null, 'offerbound-27'), /no such table/)
   assert.equal(readFileSync(db).length, 0)
+})
+
+const url = 'https://github.com/sample-org/widgets/issues/42'
+const data = { html_url: url, number: 42, title: '<widget>', body: 'Add a filter.',
+  updated_at: '2026-02-03T04:05:06Z', extra: 'private' }
+
+test('team issue requires a canonical issue and explicit selector', async () => {
+  assert.equal(issueEndpoint(url), 'https://api.github.com/repos/sample-org/widgets/issues/42')
+  for (const bad of ['', url + '?test', url.replace('widgets', '..'), url.replace('github.com', 'other.example')])
+    assert.throws(() => issueEndpoint(bad))
+  for (const changed of [{ number: 41 }, { html_url: issue }, { pull_request: {} }, { body: 'x'.repeat(8001) }])
+    assert.throws(() => pinTeamIssue(url, { ...data, ...changed }))
+  await assert.rejects(pilot({ ...env, PILOT_ISSUE_URL: url }), /selector/)
+  await assert.rejects(pilot(env, undefined, null, 'team-issue'), /selector/)
+})
+
+for (const option of ['risks', 'criteria']) {
+  test('team issue handoff and restart for ' + option, async t => {
+    let jobs = 0
+    const runner = (job, cwd, fd) => {
+      jobs++
+      assert.equal(job.option, option)
+      writeSync(fd, '{"type":"thread.started","thread_id":"test"}\n' +
+        '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"ready"}}\n' +
+        '{"type":"turn.completed"}\n')
+    }
+    const first = await dailySetup(t, runner, undefined, data)
+    const preview = (await first.operator()).body
+    assert.ok(preview.includes(url))
+    assert.match(preview, /&lt;widget&gt;/)
+    assert.doesNotMatch(preview, /Offerbound|<widget>/)
+    assert.equal((await first.operator('notify')).status, 303)
+    assert.ok(!first.messages[0].text.includes(url))
+    assert.equal((await first.reviewer('application')).status, 403)
+    assert.equal((await first.reviewer(option)).status, 303)
+    const prompt = teamPrompt(option, data)
+    assert.deepEqual(JSON.parse(prompt.split('\n')[1]), { title: data.title, body: data.body })
+    assert.ok((await first.operator()).body.includes(prompt.split('\n')[0]))
+    assert.equal((await first.operator('start')).status, 303)
+    first.server.close()
+    await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP', PILOT_ISSUE_URL: issue },
+      first.dir, null, 'team-issue'), /Unexpected issue/)
+    const next = await dailySetup(t, runner, first.dir, data)
+    assert.match((await next.reviewer()).body, /ready/)
+    assert.equal((await next.operator('start')).status, 409)
+    assert.equal(jobs, 1)
+  })
+}
+
+test('invalid runner fails closed and explicit live layout runner discloses billing', async t => {
+  await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP' }, undefined, null,
+    'offerbound-27', { runner: null }), /Invalid daily runner/)
+  const { operator, reviewer } = await dailySetup(t, runLayout)
+  await operator('notify')
+  await reviewer('application')
+  const page = (await operator()).body
+  assert.match(page, /Start Codex · live/)
+  assert.match(page, /Charges may apply/)
 })
