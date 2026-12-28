@@ -7,11 +7,12 @@
   },
   "scripts": {
     "check": "node --check card.js && node --check server.js && node --check demo.js && node --check dispatch.js && node --check brief.js && node --check live.js && node --check pilot.js && node --check restore.js && node --check browser/demo.js && node --check browser/server.js && node --check browser/views.js && node --check browser/preview.js && node --check layout.js && node --check browser/simulate.js && node --check browser/handoff.js && node --check browser/participant.js",
-    "test:card": "node --test card.test.js",
+    "test:card": "node --test card.test.js browser/project.test.js",
     "test": "node --test",
     "pilot": "node live.js",
     "browser": "node browser/demo.js",
     "participant": "node browser/participant.js",
-    "demo": "node demo.js"
+    "demo": "node demo.js",
+    "project": "node browser/project-demo.js"
   }
 }

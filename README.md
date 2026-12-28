@@ -186,3 +186,27 @@ npm run participant -- --github-mock "$(mktemp -d)/run"
    Never recreate a run to retry an uncertain launch. Inspect the original
    local records and reconcile with the runner first, including after
    process interruption. Stop the server only after dispatch settles.
+
+## Daily Work · Project
+
+On a trusted private machine with Node and GitHub CLI already authenticated
+for read access to x7n Project 2 and both private repositories, run
+`npm run project`. Open the printed temporary loopback link in a private
+window. Keep it private, never tunnel the server and stop with Ctrl+C.
+This separate Daily Work view uses the browser prototype styles without
+loading core, running mock jobs or exposing GitHub credentials to the page.
+
+Reload for a fresh read. Each successful snapshot shows its UTC completion
+time. Todo maps to Planned and Done to Shipped. Only explicit Blocked or
+Needs decision statuses or issue labels move work into the attention lane.
+Original status stays visible. Check notices highlight discrepancies for
+human review. A merge can be partial. Review shows GitHub's review decision
+and CI shows the latest commit status rollup, which can include other checks.
+
+Only active issues in x7n/canoncast and x7n/canoncast-team are displayed.
+Other active items are counted as omitted. PRs come from visible GitHub
+cross-reference and connection history within those repos, so links may
+be historical, incidental or missing. No title matching. Reads fail closed
+on query errors, responses over 16 MiB, timeouts over 15 seconds per call or overflow (100 board items including archived, 100 labels
+and 100 reference events per issue, 100 distinct PRs overall).
+Run `npm run test:card` for offline card and Project tests.

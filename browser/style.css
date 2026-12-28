@@ -49,3 +49,13 @@ progress { width:100%; accent-color:#11604d }
 .choices article { display:flex; flex-direction:column }
 .choices form { margin-top:auto }
 @media(max-height:760px) { aside { position:static } }
+.lanes { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(242px,100%),1fr)); gap:12px }
+.lanes section { padding:12px; border-top:4px solid #758692; font-size:13px }
+.lanes section:nth-child(2) { border-top-color:#476dc4 }
+.lanes section:nth-child(3) { border-top-color:#cf761e }
+.lanes section:nth-child(4) { border-top-color:#23805c }
+.lanes h2 { font-size:17px }
+.lanes article { padding:12px; margin:10px 0 0 }
+.lanes h3 { font-size:15px; line-height:1.35 }
+.lanes strong { display:block; color:#914000 }
+.lanes .row { margin:8px 0 0; padding:8px; font-size:12px }
