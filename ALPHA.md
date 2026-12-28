@@ -36,8 +36,9 @@ files from a previous trial. Use a dedicated account with a private local
 home outside all repositories, without cloud sync. Keep the default umask
 or use 077. Setup installs nothing. Windows permissions are unsupported.
 
-Edit the private, trusted `config.env` in Node env-file format. Use only the
-template keys, once each. Quote values containing spaces or `#`. Set `CORE_DIR`
+Edit the private, trusted `config.env` in Node env-file format. Use each
+template key once. The only optional extra key is `PILOT_ISSUE_PROVIDER`
+(see the provider rehearsal below). Quote values containing spaces or `#`. Set `CORE_DIR`
 to the absolute path of the trusted built Git checkout. Never put secrets in
 command arguments, logs or version control. Use a clean shell with the template
 variables unset, including `CORE_DIR` from rehearsal. Shell variables override
@@ -107,3 +108,33 @@ If launch is uncertain, refresh and reconcile the job ID with the original
 private event files. Never resend, reset claims, copy or restore state, or
 start a replacement run to retry. Stop for administrator investigation on
 missing state, wrong identity, changed configuration or unresolved outcomes.
+
+## Rehearse a provider swap without live actions
+
+With the built core and CORE_DIR from rehearsal, run
+`node --test --test-name-pattern="team issue handoff" pilot.test.js`.
+The four cases use the same team-issue pilot, mocked Slack and runner,
+and two choices. Each checks the pinned evidence, notification, decision,
+dispatch, restart and duplicate-start refusal. Only the source settings differ.
+
+| PILOT_ISSUE_PROVIDER | PILOT_ISSUE_URL |
+| --- | --- |
+| omitted or `github` | `https://github.com/sample-org/widgets/issues/42` (mocked) |
+| `fixture` | `fixture://sample/widgets/issues/42` |
+
+The optional provider key is absent from the default template. Unset it
+in the shell before using an env file. Offline preflight accepts the exact
+fixture pair. The github probe rejects fixtures. **The fixture replaces only
+issue intake.** The live pilot still uses real Slack and Codex. Use the
+test above for mock actions and fresh state for a different source.
+
+For team-issue, `issueIntake` binds one configured source before I/O.
+`read()` and offline `restore(snapshot)` return a frozen snapshot and
+evidence reference. The existing five fields, serialized order, SHA-256
+identity and timestamp revision keep GitHub runs readable. The fixture
+is fixed synthetic data with a distinct URL. Changing it requires a new
+source URL to avoid invalidating old pins. There is no module discovery.
+Core's snapshot.read plugin expects an already scoped, revisioned ticket
+and supporting facts. This adapter precedes that stage and supplies the
+existing DecisionGate evidence format directly. The fixed Offerbound
+selector keeps its own reviewed-content check.

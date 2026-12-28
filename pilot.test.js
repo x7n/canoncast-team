@@ -1,4 +1,4 @@
-import { generateKeyPairSync, sign } from 'node:crypto'
+import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
@@ -25,7 +25,8 @@ async function setup(t, existing, name, adapters) {
   if (!existing) t.after(() => rmSync(dir, { recursive: true, force: true }))
   const messages = []
   const mock = { [team]: 'TTEST', [user]: 'UTEST', sub: 'UTEST' }
-  const { server, announce, dailyURL } = await pilot(adapters ? { ...env, SLACK_OPERATOR_ID: "UOP", PILOT_ISSUE_URL: adapters.url } : env, dir, async (url, { headers, body }) => {
+  const { server, announce, dailyURL } = await pilot(adapters ? { ...env, SLACK_OPERATOR_ID: "UOP", PILOT_ISSUE_URL: adapters.url,
+    PILOT_ISSUE_PROVIDER: adapters.provider } : env, dir, async (url, { headers, body }) => {
     if (url === 'https://slack.com/openid/connect/keys')
       return Response.json({ keys: [{ kid: 'test', ...publicKey.export({ format: 'jwk' }) }] })
     const fields = Object.fromEntries(body)
@@ -232,9 +233,10 @@ for (const [index, option, title, fact, excluded] of [
   })
 }
 
-async function dailySetup(t, runner, dir, data) {
+async function dailySetup(t, runner, dir, data, provider) {
   const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, data ? 'team-issue' : 'offerbound-27', {
-    runner, url: data?.html_url, read: url => {
+    runner, provider, url: data?.html_url, read: url => {
+      assert.notEqual(provider, 'fixture', 'fixture must not call GitHub')
       assert.ok(!dir, 'restart must use the pinned snapshot')
       if (data) { assert.equal(url, data.html_url); return data }
       return { html_url: issue, number: 27, updated_at: '2026-01-01T00:00:00Z',
@@ -344,37 +346,49 @@ test('team issue requires a canonical issue and explicit selector', async () => 
   await assert.rejects(pilot(env, undefined, null, 'team-issue'), /selector/)
 })
 
-for (const option of ['risks', 'criteria']) {
-  test('team issue handoff and restart for ' + option, async t => {
-    let jobs = 0
-    const runner = (job, cwd, fd) => {
-      jobs++
-      assert.equal(job.option, option)
-      writeSync(fd, '{"type":"thread.started","thread_id":"test"}\n' +
-        '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"ready"}}\n' +
-        '{"type":"turn.completed"}\n')
-    }
-    const first = await dailySetup(t, runner, undefined, data)
-    const preview = (await first.operator()).body
-    assert.ok(preview.includes(url))
-    assert.match(preview, /&lt;widget&gt;/)
-    assert.doesNotMatch(preview, /Offerbound|<widget>/)
-    assert.equal((await first.operator('notify')).status, 303)
-    assert.ok(!first.messages[0].text.includes(url))
-    assert.equal((await first.reviewer('application')).status, 403)
-    assert.equal((await first.reviewer(option)).status, 303)
-    const prompt = teamPrompt(option, data)
-    assert.deepEqual(JSON.parse(prompt.split('\n')[1]), { title: data.title, body: data.body })
-    assert.ok((await first.operator()).body.includes(prompt.split('\n')[0]))
-    assert.equal((await first.operator('start')).status, 303)
-    first.server.close()
-    await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP', PILOT_ISSUE_URL: issue },
-      first.dir, null, 'team-issue'), /Unexpected issue/)
-    const next = await dailySetup(t, runner, first.dir, data)
-    assert.match((await next.reviewer()).body, /ready/)
-    assert.equal((await next.operator('start')).status, 409)
-    assert.equal(jobs, 1)
-  })
+for (const provider of [undefined, 'fixture']) {
+  const url = provider ? 'fixture://sample/widgets/issues/42' : data.html_url
+  const source = { ...data, html_url: url }
+  for (const option of ['risks', 'criteria']) {
+    test('team issue handoff and restart for ' + (provider ?? 'default') + ' ' + option, async t => {
+      let jobs = 0
+      const runner = (job, cwd, fd) => {
+        jobs++
+        assert.equal(job.option, option)
+        writeSync(fd, '{"type":"thread.started","thread_id":"test"}\n' +
+          '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"ready"}}\n' +
+          '{"type":"turn.completed"}\n')
+      }
+      const first = await dailySetup(t, runner, undefined, source, provider)
+      const { input } = JSON.parse(readFileSync(join(first.dir, 'pilot.json')))
+      const { extra, ...snapshot } = source
+      assert.deepEqual(input.snapshot, snapshot)
+      assert.deepEqual(input.request.evidence, [{
+        id: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'), revision: '2026-02-03T04-05-06Z',
+      }])
+      const preview = (await first.operator()).body
+      assert.ok(preview.includes(url))
+      assert.match(preview, /&lt;widget&gt;/)
+      assert.doesNotMatch(preview, /Offerbound|<widget>/)
+      assert.equal((await first.operator('notify')).status, 303)
+      assert.ok(!first.messages[0].text.includes(url))
+      assert.equal((await first.reviewer('application')).status, 403)
+      assert.equal((await first.reviewer(option)).status, 303)
+      const prompt = teamPrompt(option, source)
+      assert.deepEqual(JSON.parse(prompt.split('\n')[1]), { title: data.title, body: data.body })
+      const expectedDraft = option === 'risks' ? 'Three risks with mitigations' : 'Three acceptance criteria'
+      assert.ok(prompt.split('\n')[0].endsWith(expectedDraft + '.'))
+      assert.ok((await first.operator()).body.includes(expectedDraft + '.</p>'))
+      assert.equal((await first.operator('start')).status, 303)
+      first.server.close()
+      await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP', PILOT_ISSUE_URL: issue },
+        first.dir, null, 'team-issue'), /Unexpected issue/)
+      const next = await dailySetup(t, runner, first.dir, source, provider)
+      assert.match((await next.reviewer()).body, /ready/)
+      assert.equal((await next.operator('start')).status, 409)
+      assert.equal(jobs, 1)
+    })
+  }
 }
 
 test('invalid runner fails closed and explicit live layout runner discloses billing', async t => {

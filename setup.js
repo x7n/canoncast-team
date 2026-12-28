@@ -5,8 +5,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import * as util from 'node:util'
-import { githubRead } from './layout.js'
-import { issueEndpoint, pinTeamIssue } from './team-issue.js'
+import { issueIntake } from './issue-intake.js'
 
 const pin = '7006df2f3492a05000ce001edde40b1e284558fa'
 const keys = [
@@ -62,7 +61,7 @@ export function supported(version) {
   return major === 22 && minor >= 17 || major >= 24
 }
 
-export async function main(action, home = homedir(), read = githubRead) {
+export async function main(action, home = homedir(), read) {
   if (!['setup', 'preflight', 'github'].includes(action)) throw Error('Unsupported setup action')
   const root = join(home, '.canoncast-team')
   const file = join(root, 'config.env')
@@ -134,12 +133,15 @@ export async function main(action, home = homedir(), read = githubRead) {
         '--no-subagents', '--disable', '-c'].every(flag => options.has(flag))
   })
   console.log('SKIP Codex login, feature support and execution. Confirm login and budget manually.')
-  const url = config.PILOT_ISSUE_URL
-  const valid = check('GitHub URL', 'Set canonical PILOT_ISSUE_URL as in ALPHA.md.', () => issueEndpoint(url))
-  if (valid && action === 'github') {
-    let issue
-    try { issue = await read(url) } catch { /* redacted */ }
-    check('GitHub issue read', 'Check gh login, issue access and alpha content limits.', () => pinTeamIssue(url, issue))
+  let source
+  const valid = check('Issue source', 'Check PILOT_ISSUE_PROVIDER and PILOT_ISSUE_URL in ALPHA.md.', () =>
+    (source = issueIntake(config, read)))
+  if (valid && config.PILOT_ISSUE_PROVIDER === 'fixture') {
+    check('Local fixture', 'Use preflight for fixtures.', () => action === 'preflight')
+  } else if (valid && action === 'github') {
+    let context
+    try { context = await source.read() } catch { /* redacted */ }
+    check('GitHub issue read', 'Check gh login, issue access and alpha content limits.', () => context)
   } else {
     console.log('SKIP GitHub authorization. Run node setup.js github with permission.')
   }

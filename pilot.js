@@ -1,3 +1,4 @@
+import { issueIntake } from './issue-intake.js'
 import { validMember, validOperator, validOrigin, validWorkspace } from './pilot-config.js'
 import { dailyInput, dailyActions } from './browser/daily.js'
 import { pilotInput } from './restore.js'
@@ -16,6 +17,8 @@ const lifetime = 600_000
 export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   const teamIssue = name === 'team-issue'
   if (teamIssue !== (env.PILOT_ISSUE_URL !== undefined)) throw Error('Issue URL and selector must match')
+  if (!teamIssue && env.PILOT_ISSUE_PROVIDER !== undefined) throw Error('Issue provider requires team-issue')
+  const source = teamIssue ? issueIntake(env, adapters.read) : undefined
   const daily = teamIssue || name === 'offerbound-27'
   if (daily && adapters.runner !== undefined &&
       (typeof adapters.runner !== 'function' || adapters.runner === runTeam ||
@@ -29,7 +32,7 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   if (!validOrigin(origin) || !validWorkspace(env) || !validMember(user))
     throw new Error('Invalid Slack configuration')
 
-  const input = daily ? await dailyInput(dir, adapters.read, env.PILOT_ISSUE_URL) : pilotInput(name)
+  const input = daily ? await dailyInput(dir, adapters.read, source) : pilotInput(name)
   const request = input?.request ?? fixture.request
 
   async function api(method, token, fields = {}) {
