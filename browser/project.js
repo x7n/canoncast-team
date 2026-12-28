@@ -22,9 +22,9 @@ const board = `query {
 }
 fragment pr on PullRequest { number repository { nameWithOwner } }`
 
-async function github(query) {
-  const { stdout } = await promisify(execFile)('gh', ['api', '--hostname', 'github.com', 'graphql', '-f', 'query=' + query],
-    { timeout: 15000 })
+export async function github(query, run = promisify(execFile)) {
+  const { stdout } = await run('gh', ['api', '--hostname', 'github.com', 'graphql', '-f', 'query=' + query],
+    { timeout: 15000, maxBuffer: 16 * 1024 * 1024 })
   const { data, errors } = JSON.parse(stdout)
   if (errors) throw Error('Incomplete response')
   return data
@@ -75,11 +75,11 @@ export async function snapshot(read = github) {
         }
       }`)
     const data = await read('query {' + fields.join('\n') + '}')
-    ;[...refs.keys()].forEach((id, i) => {
+    for (const [i, id] of [...refs.keys()].entries()) {
       const pr = data['r' + i].pullRequest
       if (!pr) throw Error('Missing PR')
       pulls.set(id, pr)
-    })
+    }
   }
   return { cards, pulls, omitted, refreshed: new Date().toISOString() }
 }

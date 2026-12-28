@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { snapshot, overview } from './project.js'
+import { github, snapshot, overview } from './project.js'
 import { preview } from './project-server.js'
 
 const page = (...nodes) => ({ nodes, pageInfo: { hasNextPage: false } })
@@ -53,4 +53,15 @@ test('private preview restricts requests and hides upstream errors', async t => 
   const html = await failed.text()
   assert.match(html, /Project unavailable/)
   assert.doesNotMatch(html, /secret/)
+})
+
+test('GitHub adapter budgets for multi-byte labels beyond the process default', async () => {
+  const labels = Array(10000).fill({ name: '界'.repeat(40) })
+  const result = await github('query {}', async (cmd, args, options) => {
+    const stdout = JSON.stringify({ data: labels })
+    assert.ok(Buffer.byteLength(stdout) > 1024 * 1024)
+    assert.ok(Buffer.byteLength(stdout) <= options.maxBuffer)
+    return { stdout }
+  })
+  assert.equal(result.length, labels.length)
 })

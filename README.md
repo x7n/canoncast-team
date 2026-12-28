@@ -207,6 +207,6 @@ Only active issues in x7n/canoncast and x7n/canoncast-team are displayed.
 Other active items are counted as omitted. PRs come from visible GitHub
 cross-reference and connection history within those repos, so links may
 be historical, incidental or missing. No title matching. Reads fail closed
-on query errors or overflow (100 board items including archived, 100 labels
+on query errors, responses over 16 MiB, timeouts over 15 seconds per call or overflow (100 board items including archived, 100 labels
 and 100 reference events per issue, 100 distinct PRs overall).
 Run `npm run test:card` for offline card and Project tests.
