@@ -9,7 +9,7 @@ import { statSync, mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { issue, promptFor } from './layout.js'
-import { dispatch, runLayout } from './dispatch.js'
+import { briefStatus, dispatch, runLayout } from './dispatch.js'
 import { teamPrompt, issueEndpoint, pinTeamIssue } from './team-issue.js'
 import { pilot } from './pilot.js'
 
@@ -335,6 +335,12 @@ test('ambiguous Slack and Codex attempts survive restart and reconcile late even
   writeFileSync(file, '{"type":"thread.started","thread_id":"late"}\n' +
     '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Late draft"}}\n' +
     '{"type":"turn.completed"}\n')
+  const usable = readFileSync(file, 'utf8')
+  writeFileSync(file, usable.replace('Late draft', '   '))
+  const blank = (await reviewer()).body
+  assert.match(blank, /Launch uncertain/)
+  assert.doesNotMatch(blank, /Reviewer verification|Accept draft|Unverified draft/)
+  writeFileSync(file, usable)
   const page = (await reviewer()).body
   assert.match(page, /Late draft/)
   assert.match(page, /runner · uncertain[\s\S]*runner · completed/)
@@ -492,6 +498,15 @@ test('no-send rehearsal records one mock attempt and reviewer verdict across res
   assert.match(page, /<ol>.*Define[\s\S]*Verify/)
   assert.match(page, /sample-model[\s\S]*12\/5/)
   assert.doesNotMatch(page, /brief:|private-thread|other.*hidden|<three risks>/)
+  const { request } = JSON.parse(readFileSync(join(first.dir, 'pilot.json'))).input
+  const legacy = briefStatus(first.dir, { request, resolution: { ...request, option: 'risks' } })
+  assert.equal('model' in legacy || 'usage' in legacy, false)
+  const original = readFileSync(file, 'utf8')
+  writeFileSync(file, original.replace('three risks', 'different'))
+  const unavailable = (await first.reviewer()).body
+  assert.match(unavailable, /Reviewer verification · unavailable/)
+  assert.doesNotMatch(unavailable, /Accept draft/)
+  writeFileSync(file, original)
   const action = page.match(/accept-[a-f0-9]{64}/)[0]
   assert.equal((await first.operator(action)).status, 403)
   assert.equal((await first.reviewer(action, 'https://wrong.example')).status, 403)

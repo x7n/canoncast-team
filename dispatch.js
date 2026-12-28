@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { DecisionGate, fixture } from './server.js'
 
 // Only complete, newline-terminated events count, even during a concurrent write.
-function reconcile(file, job) {
+function reconcile(file, job, delivery) {
   let events
   try {
     events = readFileSync(file, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line))
@@ -22,6 +22,8 @@ function reconcile(file, job) {
   const message = events.findLast(e => e?.type === 'item.completed' && e.item?.type === 'agent_message' && e.item.phase === 'final_answer')
   if (events.at(-1)?.type === 'turn.completed' && typeof message?.item.text === 'string') {
     const result = { ...receipt, status: 'completed', draft: message.item.text }
+    if (!delivery) return result
+    if (!result.draft.trim()) return { ...receipt, status: 'unknown' }
     const { model, usage } = events.at(-1)
     if (typeof model === 'string' && /^[a-zA-Z0-9._-]{1,80}$/.test(model)) result.model = model
     if (Number.isSafeInteger(usage?.input_tokens) && Number.isSafeInteger(usage.output_tokens) &&
@@ -59,7 +61,7 @@ function jobDir(dir, id) {
 }
 
 // Called only after reviewer authorization. A refresh must never claim work.
-export function briefStatus(dir, view) {
+export function briefStatus(dir, view, delivery = false) {
   const job = briefJob(view)
   const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
   try {
@@ -69,7 +71,7 @@ export function briefStatus(dir, view) {
   } finally {
     db.close()
   }
-  return reconcile(join(jobDir(dir, job.id), 'events.jsonl'), job)
+  return reconcile(join(jobDir(dir, job.id), 'events.jsonl'), job, delivery)
 }
 
 export async function dispatch(dir, run = launch) {
@@ -138,7 +140,7 @@ export async function dispatchResolved(dir, view, run, prompt, onClaim) {
       closeSync(fd)
     }
   }
-  return reconcile(file, job)
+  return reconcile(file, job, Boolean(onClaim))
 }
 
 // Never accept caller-supplied prompt text on the browser path.

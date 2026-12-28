@@ -41,14 +41,16 @@ export function deliveryView(events, result, operator) {
     Requested model · runner default (ID unknown) · Reported model · ${escape(receipt?.model ?? 'unknown')}<br>
     Tokens in/out · ${usage ? usage.input + '/' + usage.output : 'unknown'} · Cost, queue, runtime and fallback · unknown</p>` : ''
   const now = Date.now()
-  const waits = [
+  const intervals = [
     ['Operator handoff', pinned, claimed],
     ['Decision from handoff claim', claimed, decided],
     ['Operator dispatch', decided, dispatch],
     ['Claim to observed result', dispatch, completed],
-    ['Reviewer verification', completed, verified],
-  ].filter(([, from]) => from).map(([label, from, to]) =>
-    label + ' · ' + elapsed(from.at, to ? to.at : now) + (to ? '' : ' so far')).join('<br>')
+  ]
+  if (verified || matches) intervals.push(['Reviewer verification', completed, verified])
+  const waits = intervals.filter(([, from]) => from).map(([label, from, to]) =>
+    label + ' · ' + elapsed(from.at, to ? to.at : now) + (to ? '' : ' so far'))
+  if (completed && !verified && !matches) waits.push('Reviewer verification · unavailable (check evidence)')
   const controls = matches && result.draft.trim() && !verified && !operator ?
     `<h3>Does this draft match the issue and selected scope?</h3>
      <p>Record one final verdict. Rework requires a new run.</p>
@@ -60,7 +62,7 @@ export function deliveryView(events, result, operator) {
     <div class="flow" aria-hidden="true">${graph}</div>
     <details><summary>Steps, observed times and evidence</summary>
       <p>Run ${escape(pinned.run)} · <a href="#issue">Pinned issue</a> · ${escape(evidence[0].id)} @ ${escape(evidence[0].revision)}</p>
-      <ol>${list}</ol><p>Decision reason · unknown · Estimates and human effort · unknown</p><h3>Elapsed between observations</h3><p>${waits}</p>${attempt}
+      <ol>${list}</ol><h3>Elapsed between observations</h3><p>${waits.join('<br>')}</p>${attempt}
       ${receipt ? `<p>${matches ? '<a href="#draft">Draft evidence</a>' : 'Original draft unavailable'} · SHA-256 of JSON string · ${receipt.revision}</p>` : ''}
     </details></section>` }
 }

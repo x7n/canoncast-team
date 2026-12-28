@@ -192,8 +192,8 @@ npm run participant -- --github-mock "$(mktemp -d)/run"
 ### Delivery in Daily Work
 
 Fresh Slack-authenticated Daily Work runs pin the predefined `issue-draft/v1` plan.
-The graph and ordered list show the same dependencies, observations and waits.
-Open **Steps, observed times and evidence** to inspect the pinned issue, reviewer
+The graph and ordered list show step states and dependencies.
+Open **Steps, observed times and evidence** to inspect events, waits, the pinned issue, reviewer
 selection, one dispatch and draft revision. Only the reviewer can accept that
 exact draft or request rework. Acceptance covers the requested draft alone.
 Keep the original directory intact. Rework needs a separately authorized fresh

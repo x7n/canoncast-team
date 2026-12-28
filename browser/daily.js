@@ -67,7 +67,7 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
       const notice = record.sent === -1 ? undefined : record
       if (!operator && !notice) return send(403)
       const choice = view.resolution?.option
-      const job = choice && briefStatus(dir, view)
+      const job = choice && briefStatus(dir, view, delivery)
       if (delivery) observe(db, runId, job, running)
       if (get) {
         if (action) return send(404)
