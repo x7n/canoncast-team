@@ -10,7 +10,7 @@ test('browser demo gates one local claim and never retries a missing receipt', a
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + server.address().port
   const form = new URLSearchParams({ url: issue, reviewer: 'Maya', question: '<script>?',
-    application: 'Company first', interview: 'Schedule first' })
+    application: 'A'.repeat(50) + '\r\n' + 'B'.repeat(49), interview: 'Schedule first' })
   const post = (path, body, from = origin) => fetch(origin + path, {
     method: 'POST', headers: { origin: from }, body, redirect: 'manual',
   })
@@ -20,6 +20,7 @@ test('browser demo gates one local claim and never retries a missing receipt', a
   assert.ok(run)
   const read = async () => (await fetch(origin + run)).text()
   assert.match(await read(), /&lt;script&gt;/)
+  assert.match(await read(), /A{50}\nB{49}/)
   assert.equal((await post(run + '/start')).status, 409)
   assert.equal((await post(run + '/application')).status, 303)
   assert.equal((await post(run + '/interview')).status, 409)

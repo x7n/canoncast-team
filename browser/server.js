@@ -61,7 +61,7 @@ export function start() {
         }
         const data = new URLSearchParams(body)
         const [url, reviewer, question, application, interview] =
-          ['url', 'reviewer', 'question', ...options].map(key => data.get(key)?.trim())
+          ['url', 'reviewer', 'question', ...options].map(key => data.get(key)?.replace(/\r\n?/g, '\n').trim())
         if (url !== issue || !reviewers.includes(reviewer) || !question || question.length > 180 ||
             [application, interview].some(s => !s || s.length > 100) || application === interview)
           return send(400, 'Check the pinned URL, reviewer, question and two distinct descriptions. Go back to edit.')
