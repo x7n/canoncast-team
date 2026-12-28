@@ -1,3 +1,4 @@
+import { dailyInput, dailyActions } from './browser/daily.js'
 import { pilotInput } from './restore.js'
 import { randomUUID, createHmac, createPublicKey, verify } from 'node:crypto'
 import { createServer } from 'node:http'
@@ -11,8 +12,12 @@ import { DecisionGate, fixture } from './server.js'
 const slack = 'https://slack.com'
 const lifetime = 600_000
 
-export async function pilot(env, dir, transport = fetch, name) {
-  const input = pilotInput(name)
+export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
+  const daily = name === 'offerbound-27'
+  const operator = daily ? env.SLACK_OPERATOR_ID : undefined
+  if (daily && (!/^[UW][A-Z0-9]+$/.test(operator) || operator === env.SLACK_REVIEWER_ID))
+    throw Error('Distinct Slack operator required')
+  const input = daily ? await dailyInput(dir, adapters.read) : pilotInput(name)
   const request = input?.request ?? fixture.request
   const { PILOT_ORIGIN: origin, SLACK_TEAM_ID: team, SLACK_CHANNEL_ID: channel,
     SLACK_REVIEWER_ID: user, SLACK_CLIENT_ID: client_id, SLACK_CLIENT_SECRET: client_secret,
@@ -51,10 +56,10 @@ export async function pilot(env, dir, transport = fetch, name) {
     return JSON.parse(Buffer.from(payload, 'base64url'))
   }
 
-  const identity = claims => claims.sub === user &&
-    claims[slack + '/team_id'] === team && claims[slack + '/user_id'] === user
+  const identity = (claims, actor) => (actor === user || (daily && actor === operator)) && claims.sub === actor &&
+    claims[slack + '/team_id'] === team && claims[slack + '/user_id'] === actor
   const redirect_uri = origin + '/callback'
-  const path = '/review/' + randomUUID() + '/'
+  const path = '/review/' + (daily ? request.runId : randomUUID()) + '/'
   // Abandoned logins use no server storage. Bind state and nonce to a
   // short-lived browser cookie and this process, then rotate on success.
   const secret = randomUUID()
@@ -62,7 +67,7 @@ export async function pilot(env, dir, transport = fetch, name) {
   const sessions = new Map()
   // Only initialize an empty directory. Pin the Slack mapping across restarts.
   const binding = join(dir, 'pilot.json')
-  const config = JSON.stringify({ origin, team, channel, user, client_id, input })
+  const config = JSON.stringify({ origin, team, channel, user, operator, client_id, input })
   if (!readdirSync(dir).length) writeFileSync(binding, config, { flag: 'wx', mode: 0o600 })
   if (readFileSync(binding, 'utf8') !== config) throw Error('Pilot configuration changed')
   const gate = new DecisionGate(join(dir, 'decision.sqlite'))
@@ -73,11 +78,12 @@ export async function pilot(env, dir, transport = fetch, name) {
     gate.close()
     throw error
   }
+  const actions = daily && dailyActions(dir, input, gate, adapters.runner)
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Referrer-Policy', req.url === path ? 'same-origin' : 'no-referrer')
     res.setHeader('Content-Security-Policy',
-      "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+      "default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     function send(status, body = '', headers = {}) {
       res.writeHead(status, headers)
       res.end(body)
@@ -93,6 +99,8 @@ export async function pilot(env, dir, transport = fetch, name) {
     try {
       if (req.headers.host !== new URL(origin).host) return deny()
       const get = req.method === 'GET'
+      if (daily && get && req.url === '/style.css')
+        return send(200, readFileSync(new URL('./browser/style.css', import.meta.url)), { 'Content-Type': 'text/css' })
       const key = req.headers.cookie?.match(/(?:^|; *)__Host-pilot=([^;]+)/)?.[1]
       const session = sessions.get(key)
       const pendingLogin = !session && /^\d{13}\.[a-f0-9-]{36}$/.test(key) &&
@@ -114,7 +122,7 @@ export async function pilot(env, dir, transport = fetch, name) {
           code, client_id, client_secret, redirect_uri, grant_type: 'authorization_code',
         })
         const claims = await verifyToken(id_token)
-        if (!token || !claims || !identity(claims) || claims.iss !== slack || claims.aud !== client_id ||
+        if (!token || !claims || !identity(claims, claims.sub) || claims.iss !== slack || claims.aud !== client_id ||
             claims.nonce !== bind('nonce', key) || !Number.isFinite(claims.exp) ||
             claims.exp <= Date.now() / 1000) return deny()
         // Another callback may have completed during either Slack request.
@@ -122,18 +130,27 @@ export async function pilot(env, dir, transport = fetch, name) {
         const active = randomUUID()
         const expires = Date.now() + lifetime
         sessions.set(key, { expires }) // consumed
-        sessions.set(active, { token, expires })
+        sessions.set(active, { token, expires, actor: claims.sub })
         return redirect(path, active)
       }
       if (!session?.token || session.expires <= Date.now() || !req.url.startsWith(path)) return deny()
       const index = req.url.slice(path.length)
       if (get ? index : req.method !== 'POST' || req.headers.origin !== origin ||
-          !/^(0|[1-9]\d*)$/.test(index) || !options[index]) return deny()
-      if (!identity(await api('openid.connect.userInfo', session.token)) ||
+          (!daily && (!/^(0|[1-9]\d*)$/.test(index) || !options[index]))) return deny()
+      if (!identity(await api('openid.connect.userInfo', session.token), session.actor) ||
           session.expires <= Date.now()) return deny()
       const view = gate.view(runId, reviewer)
       if (!view) return deny()
       if (!isDeepStrictEqual(view.request, request)) return send(409)
+      if (daily) return await actions.handle({
+        operator: session.actor === operator, get, action: index, view, send, redirect, path,
+        destination: `Channel ${channel} · Reviewer ${user}`,
+        checkWorkspace: async () => {
+          if ((await api('auth.test', bot)).team_id !== team || session.expires <= Date.now())
+            throw Error('Workspace or session unavailable')
+        },
+        post: () => notify('Decision waiting.'),
+      })
       if (get) return send(200, card(view, view.status === 'resumed' ? briefStatus(dir, view) : undefined, input), { 'Content-Type': 'text/html; charset=utf-8' })
       const result = gate.resolve({ version, runId, decisionId, revision, option: options[index] }, reviewer)
       if (result !== 'resumed') return send(result === 'unauthorized' ? 403 : 409)
@@ -150,6 +167,7 @@ export async function pilot(env, dir, transport = fetch, name) {
   server.once('close', () => {
     clearInterval(sweep)
     sessions.clear()
+    if (daily) actions.close()
     gate.close()
   })
 
@@ -159,6 +177,7 @@ export async function pilot(env, dir, transport = fetch, name) {
       text: !status ? 'Run resumed.' : status + ' <' + origin + path + '|Review in Daily Work>',
     })
   }
+  if (daily) return { server, dailyURL: origin + path }
   return { server, async announce() {
     if ((await api('auth.test', bot)).team_id !== team) throw new Error('Wrong workspace')
     await notify(gate.view(runId, reviewer).status === 'waiting' ? 'Decision waiting.' : 'Run resumed.')

@@ -2,7 +2,7 @@
 Canon Cast team workspace and cross-team coordination
 
 
-For the private Slack-to-Codex alpha, see [setup and mock rehearsal](SLACK.md).
+For the private Slack-to-Codex alpha, see [Daily Work for Offerbound #27](SLACK.md#daily-work-for-offerbound-27) and [mock rehearsal](SLACK.md#fresh-rehearsal-without-credentials).
 
 ## Daily Work · Needs you
 

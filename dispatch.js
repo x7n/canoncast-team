@@ -96,6 +96,11 @@ export async function dispatch(dir, run = launch) {
   return dispatchResolved(dir, view, run, prompt)
 }
 
+export function initializeJobs(db) {
+  db.exec(`PRAGMA busy_timeout=5000;
+      CREATE TABLE IF NOT EXISTS brief_jobs(id TEXT PRIMARY KEY, scope TEXT NOT NULL) STRICT`)
+}
+
 // Trusted callers supply a resolved gate view and an explicit runner.
 export async function dispatchResolved(dir, view, run, prompt) {
   const job = briefJob(view)
@@ -103,8 +108,7 @@ export async function dispatchResolved(dir, view, run, prompt) {
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   let claimed
   try {
-    db.exec(`PRAGMA busy_timeout=5000;
-      CREATE TABLE IF NOT EXISTS brief_jobs(id TEXT PRIMARY KEY, scope TEXT NOT NULL) STRICT`)
+    initializeJobs(db)
     claimed = db.prepare('INSERT INTO brief_jobs VALUES (?, ?) ON CONFLICT(id) DO NOTHING')
       .run(id, option).changes
     if (db.prepare('SELECT scope FROM brief_jobs WHERE id=?').get(id).scope !== option)

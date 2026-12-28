@@ -6,6 +6,7 @@ import { once } from 'node:events'
 import { mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { issue, promptFor } from './layout.js'
 import { dispatch } from './dispatch.js'
 import { pilot } from './pilot.js'
 
@@ -18,12 +19,12 @@ const env = { PILOT_ORIGIN: origin, SLACK_TEAM_ID: 'TTEST', SLACK_REVIEWER_ID: '
 const team = 'https://slack.com/team_id'
 const user = 'https://slack.com/user_id'
 
-async function setup(t, existing, name) {
+async function setup(t, existing, name, adapters) {
   const dir = existing ?? mkdtempSync(join(tmpdir(), 'alpha-'))
   if (!existing) t.after(() => rmSync(dir, { recursive: true, force: true }))
   const messages = []
   const mock = { [team]: 'TTEST', [user]: 'UTEST', sub: 'UTEST' }
-  const { server, announce } = await pilot(env, dir, async (url, { headers, body }) => {
+  const { server, announce, dailyURL } = await pilot(adapters ? { ...env, SLACK_OPERATOR_ID: "UOP" } : env, dir, async (url, { headers, body }) => {
     if (url === 'https://slack.com/openid/connect/keys')
       return Response.json({ keys: [{ kid: 'test', ...publicKey.export({ format: 'jwk' }) }] })
     const fields = Object.fromEntries(body)
@@ -34,6 +35,7 @@ async function setup(t, existing, name) {
       case 'https://slack.com/api/chat.postMessage':
         assert.equal(headers.Authorization, 'Bearer xoxb-test')
         messages.push(fields)
+        if (mock.timeout) throw Error("Timed out")
         return ok({})
       case 'https://slack.com/api/openid.connect.token': {
         assert.equal(fields.client_secret, 'secret')
@@ -50,13 +52,13 @@ async function setup(t, existing, name) {
         return ok(mock)
       default: assert.fail(url)
     }
-  }, name)
+  }, name, adapters)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => server.close())
-  await announce()
-  const path = messages[0].text.match(/https:\/\/pilot\.example(\/review\/[a-f0-9-]{36}\/)/)[1]
-  assert.deepEqual(messages, [{ channel: 'CTEST', unfurl_links: 'false', unfurl_media: 'false',
+  if (announce) await announce()
+  const path = dailyURL ? new URL(dailyURL).pathname : messages[0].text.match(/https:\/\/pilot\.example(\/review\/[a-f0-9-]{36}\/)/)[1]
+  if (!dailyURL) assert.deepEqual(messages, [{ channel: 'CTEST', unfurl_links: 'false', unfurl_media: 'false',
     text: (existing ? 'Run resumed. <' : 'Decision waiting. <') + origin + path + '|Review in Daily Work>' }])
 
   function visit(path, cookie = '', from) {
@@ -228,3 +230,100 @@ for (const [index, option, title, fact, excluded] of [
     assert.equal(next.messages.length, 1)
   })
 }
+
+async function dailySetup(t, runner, dir) {
+  const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, 'offerbound-27', {
+    runner, read: () => {
+      assert.ok(!dir, 'restart must use the pinned snapshot')
+      return { html_url: issue, number: 27, updated_at: '2026-01-01T00:00:00Z',
+        ...JSON.parse(promptFor('application').split('\n')[1]) }
+    },
+  })
+  assert.deepEqual(messages, [])
+  async function login(actor) {
+    const start = await visit(path)
+    const query = new URL(start.location).searchParams
+    mock.nonce = query.get('nonce')
+    mock.sub = mock[user] = actor
+    const response = await visit('/callback?code=test&state=' + query.get('state'), start.cookie)
+    assert.equal(response.status, 303)
+    return (action = '', from = origin) => {
+      mock.sub = mock[user] = actor
+      return visit(path + action, response.cookie, action && from)
+    }
+  }
+  return { operator: await login('UOP'), reviewer: await login('UTEST'), messages, mock, path, dir: root, server }
+}
+
+test('Daily Work pins separate Slack actors and sends and launches only on explicit operator actions', async t => {
+  let jobs = 0
+  const runner = (job, cwd, fd) => {
+    jobs++
+    assert.equal(job.option, 'application')
+    writeSync(fd, '{"type":"thread.started","thread_id":"private-thread"}\n' +
+      '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"<draft>"}}\n' +
+      '{"type":"turn.completed"}\n')
+  }
+  const { operator, reviewer, messages, path, dir, server } = await dailySetup(t, runner)
+  await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UTEST' }, dir, null, 'offerbound-27'))
+  await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOTHER' }, dir, null, 'offerbound-27'))
+  assert.equal((await reviewer()).status, 403)
+  assert.match((await operator()).body, /Send Slack notification/)
+  assert.equal((await operator('notify', 'https://other.example')).status, 403)
+  assert.equal((await operator('start')).status, 409)
+  assert.deepEqual(messages, [])
+  const race = async action => (await Promise.all([operator(action), operator(action)])).map(r => r.status).sort()
+  assert.deepEqual(await race('notify'), [303, 409])
+  assert.equal(messages.length, 1)
+  assert.equal(messages[0].text, 'Decision waiting. <' + origin + path + '|Review in Daily Work>')
+  assert.equal((await reviewer('notify')).status, 403)
+  assert.equal((await operator('application')).status, 403)
+  assert.equal((await reviewer('application')).status, 303)
+  assert.equal((await reviewer('interview')).status, 409)
+  assert.equal((await reviewer('start')).status, 403)
+  assert.match((await operator()).body, /Ready to start/)
+  assert.equal(jobs, 0)
+  assert.deepEqual(await race('start'), [303, 409])
+  assert.equal(messages.length, 1)
+  server.close()
+  const reopened = await dailySetup(t, runner, dir)
+  assert.equal(reopened.path, path)
+  assert.equal((await reopened.operator('notify')).status, 409)
+  assert.equal((await reopened.operator('start')).status, 409)
+  const result = (await reopened.reviewer()).body
+  assert.match(result, /&lt;draft&gt;/)
+  assert.doesNotMatch(result, /private-thread|brief:|<draft>/)
+  assert.equal(jobs, 1)
+})
+
+test('ambiguous Slack and Codex attempts survive restart and reconcile late events without retry', async t => {
+  let file
+  const runner = (job, cwd) => { file = join(cwd, 'events.jsonl') }
+  const first = await dailySetup(t, runner)
+  first.mock.timeout = true
+  assert.equal((await first.operator('notify')).status, 303)
+  first.server.close()
+  const { operator, reviewer, messages } = await dailySetup(t, runner, first.dir)
+  assert.match((await operator()).body, /delivery uncertain/)
+  assert.equal((await operator('notify')).status, 409)
+  assert.equal((await reviewer('interview')).status, 303)
+  assert.equal((await operator('start')).status, 303)
+  assert.match((await operator()).body, /Launch uncertain/)
+  assert.equal((await operator('start')).status, 409)
+  writeFileSync(file, '{"type":"thread.started","thread_id":"late"}\n' +
+    '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Late draft"}}\n' +
+    '{"type":"turn.completed"}\n')
+  assert.match((await reviewer()).body, /Late draft/)
+  assert.deepEqual(messages, [])
+})
+
+test('Daily Work rejects a truncated database before initialization can recreate a send', async t => {
+  const first = await dailySetup(t, () => assert.fail())
+  assert.equal((await first.operator('notify')).status, 303)
+  first.server.close()
+  await once(first.server, 'close')
+  const db = join(first.dir, 'decision.sqlite')
+  writeFileSync(db, '')
+  await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP' }, first.dir, null, 'offerbound-27'), /no such table/)
+  assert.equal(readFileSync(db).length, 0)
+})
