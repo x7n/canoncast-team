@@ -1,5 +1,6 @@
+import { reviewerNotification } from './reviewer-notification.js'
 import { issueIntake } from './issue-intake.js'
-import { validMember, validOperator, validOrigin, validWorkspace } from './pilot-config.js'
+import { notificationProvider, validMember, validOperator, validOrigin, validWorkspace } from './pilot-config.js'
 import { dailyInput, dailyActions } from './browser/daily.js'
 import { pilotInput } from './restore.js'
 import { randomUUID, createHmac, createPublicKey, verify } from 'node:crypto'
@@ -20,6 +21,8 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   if (!teamIssue && env.PILOT_ISSUE_PROVIDER !== undefined) throw Error('Issue provider requires team-issue')
   const source = teamIssue ? issueIntake(env, adapters.read) : undefined
   const daily = teamIssue || name === 'offerbound-27'
+  const provider = notificationProvider(env)
+  if (!daily && env.PILOT_NOTIFICATION_PROVIDER !== undefined) throw Error('Notifications require Daily Work')
   if (daily && adapters.runner !== undefined &&
       (typeof adapters.runner !== 'function' || adapters.runner === runTeam ||
        (teamIssue && adapters.runner === runLayout))) throw Error('Invalid daily runner')
@@ -75,7 +78,12 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   const sessions = new Map()
   // Only initialize an empty directory. Pin the Slack mapping across restarts.
   const binding = join(dir, 'pilot.json')
-  const config = JSON.stringify({ origin, team, channel, user, operator, client_id, input })
+  const notification = daily && reviewerNotification(provider, {
+    api, team, bot, channel, user, dir, url: origin + path,
+  })
+  // Preserve the original Slack binding byte for byte, including on explicit slack.
+  const config = JSON.stringify({ origin, team, channel, user, operator, client_id, input,
+    notification: provider === 'slack' ? undefined : provider })
   if (!readdirSync(dir).length) writeFileSync(binding, config, { flag: 'wx', mode: 0o600 })
   if (readFileSync(binding, 'utf8') !== config) throw Error('Pilot configuration changed')
   const gate = new DecisionGate(join(dir, 'decision.sqlite'))
@@ -152,12 +160,7 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
       if (!isDeepStrictEqual(view.request, request)) return send(409)
       if (daily) return await actions.handle({
         operator: session.actor === operator, get, action: index, view, send, redirect, path,
-        destination: `Channel ${channel} · Reviewer ${user}`,
-        checkWorkspace: async () => {
-          if ((await api('auth.test', bot)).team_id !== team || session.expires <= Date.now())
-            throw Error('Workspace or session unavailable')
-        },
-        post: () => notify('Decision waiting.'),
+        notification, active: () => session.expires > Date.now(),
       })
       if (get) return send(200, card(view, view.status === 'resumed' ? briefStatus(dir, view) : undefined, input), { 'Content-Type': 'text/html; charset=utf-8' })
       const result = gate.resolve({ version, runId, decisionId, revision, option: options[index] }, reviewer)

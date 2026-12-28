@@ -51,7 +51,7 @@ export function dailyActions(dir, input, gate, runner) {
   let running = false
   return {
     close: () => db.close(),
-    async handle({ operator, get, action, view, send, redirect, path, checkWorkspace, post, destination }) {
+    async handle({ operator, get, action, view, send, redirect, path, notification, active }) {
       const record = db.prepare('SELECT sent FROM notifications WHERE run=?').get(runId)
       if (!record) return send(503)
       const notice = record.sent === -1 ? undefined : record
@@ -62,18 +62,19 @@ export function dailyActions(dir, input, gate, runner) {
         if (action) return send(404)
         const result = running && job?.status !== 'completed' ? { ...job, status: 'running' } : job
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
-          result, live, destination, team), { 'Content-Type': 'text/html; charset=utf-8' })
+          result, live, notification, team), { 'Content-Type': 'text/html; charset=utf-8' })
       }
       if (operator && action === 'notify') {
         if (notice) return send(409)
-        await checkWorkspace()
+        await notification.check()
+        if (!active()) return send(403)
         // Once a POST might have left this process, never retry automatically or manually.
         if (!db.prepare('UPDATE notifications SET sent=0 WHERE run=? AND sent=-1').run(runId).changes)
           return send(409)
         try {
-          await post()
+          await notification.deliver()
         } catch {
-          // The original link may already be in Slack. Show the durable uncertainty.
+          // Delivery may have succeeded. Show the durable uncertainty.
           return redirect(path)
         }
         db.prepare('UPDATE notifications SET sent=1 WHERE run=?').run(runId)

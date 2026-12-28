@@ -37,7 +37,7 @@ home outside all repositories, without cloud sync. Keep the default umask
 or use 077. Setup installs nothing. Windows permissions are unsupported.
 
 Edit the private, trusted `config.env` in Node env-file format. Use each
-template key once. The only optional extra key is `PILOT_ISSUE_PROVIDER`
+template key once. Optional extra keys are `PILOT_ISSUE_PROVIDER` and `PILOT_NOTIFICATION_PROVIDER`
 (see the provider rehearsal below). Quote values containing spaces or `#`. Set `CORE_DIR`
 to the absolute path of the trusted built Git checkout. Never put secrets in
 command arguments, logs or version control. Use a clean shell with the template
@@ -53,7 +53,7 @@ variables unset, including `CORE_DIR` from rehearsal. Shell variables override
   [environment table](SLACK.md#run-only-when-ready-to-send). Stop before that
   page's numbered commands. Use a dedicated workspace, private non-shared
   channel, invited bot and two consenting members. Verify channel membership
-  manually. Set `SLACK_OPERATOR_ID` distinct from `SLACK_REVIEWER_ID`.
+  manually for Slack delivery. Preview needs only the workspace, sign-in app and two members. Set `SLACK_OPERATOR_ID` distinct from `SLACK_REVIEWER_ID`.
 - Set `PILOT_ISSUE_URL` to the exact canonical
   `https://github.com/OWNER/REPO/issues/NUMBER` in `config.env`.
   Confirm the [Codex CLI and login](README.md#shared-cli-prerequisites), budget,
@@ -113,9 +113,9 @@ missing state, wrong identity, changed configuration or unresolved outcomes.
 
 With the built core and CORE_DIR from rehearsal, run
 `node --test --test-name-pattern="team issue handoff" pilot.test.js`.
-The four cases use the same team-issue pilot, mocked Slack and runner,
+The eight cases use the same team-issue pilot, mocked Slack and runner,
 and two choices. Each checks the pinned evidence, notification, decision,
-dispatch, restart and duplicate-start refusal. Only the source settings differ.
+dispatch, restart and duplicate-start refusal. Each source runs with both notification settings.
 
 | PILOT_ISSUE_PROVIDER | PILOT_ISSUE_URL |
 | --- | --- |
@@ -125,7 +125,7 @@ dispatch, restart and duplicate-start refusal. Only the source settings differ.
 The optional provider key is absent from the default template. Unset it
 in the shell before using an env file. Offline preflight accepts the exact
 fixture pair. The github probe rejects fixtures. **The fixture replaces only
-issue intake.** The live pilot still uses real Slack and Codex. Use the
+issue intake.** The live pilot still uses Slack sign-in and live Codex. Use the
 test above for mock actions and fresh state for a different source.
 
 For team-issue, `issueIntake` binds one configured source before I/O.
@@ -138,3 +138,24 @@ Core's snapshot.read plugin expects an already scoped, revisioned ticket
 and supporting facts. This adapter precedes that stage and supplies the
 existing DecisionGate evidence format directly. The fixed Offerbound
 selector keeps its own reviewed-content check.
+
+## Rehearse reviewer notifications
+
+The same test above varies only `PILOT_NOTIFICATION_PROVIDER` within each
+source and choice. Unset this key in the shell before using an env file.
+Omit it or set `slack` for existing Daily Work behavior. Set `preview`
+explicitly in a fresh run for local delivery. The channel and bot token
+can be left blank in preview. Both modes require Slack sign-in and the
+same distinct actors. The setting is rejected outside Daily Work.
+
+In preview, replace the channel step with **Save local preview**. This
+writes `reviewer-preview.json` once in the private data directory without
+network access. The administrator privately gives the reviewer the sign-in
+URL from that file. It contains only a waiting summary and the URL.
+There is no web route serving the file. Issue intake, identity checks and
+live Codex remain independent. Use tests for an entirely mocked rehearsal.
+
+The provider checks readiness before the shared SQLite claim and delivers
+once after it. A failed or interrupted delivery remains uncertain. Inspect
+the original file or channel privately and use the original sign-in URL
+for recovery. Never retry or change provider on an existing run.

@@ -12,7 +12,7 @@ import { simulate } from './simulate.js'
 export const question = 'What should lead each mobile row?'
 const reviewer = 'participant'
 
-export function render(role, snapshot, notified, choice, result, live, destination, team = false) {
+export function render(role, snapshot, notified, choice, result, live, notification, team = false) {
   const heading = team ? escape(snapshot.html_url) : 'Offerbound #27'
   const decisionSpec = team ? teamDecision : { question, options, names, row }
   const { question: ask, options: choices, names: labels, row: preview } = decisionSpec
@@ -22,12 +22,14 @@ export function render(role, snapshot, notified, choice, result, live, destinati
   const decision = choice ? `<article>Decision saved · ${labels[choice]}${preview(choice)}</article>` : ''
   let panel
   if (!notified) {
-    panel = `<h2>Notification preview</h2><article>${destination ? escape(destination) + " · Decision waiting. Review in Daily Work (link only)" : "To participant"} · ${heading}
-      <h3>${ask}</h3>${choices.map(o => labels[o]).join(' or ')}?</article>
-      ${button('notify', destination ? 'Send Slack notification' : 'Send mock notification')}`
+    const summary = notification
+      ? escape(notification.destination) + ' · Decision waiting. Review in Daily Work (link only)'
+      : `To participant · ${heading}<h3>${ask}</h3>${choices.map(o => labels[o]).join(' or ')}?`
+    panel = `<h2>Notification preview</h2><article>${summary}</article>
+      ${button('notify', notification?.button ?? 'Send mock notification')}`
   } else if (!choice) {
-    const status = !destination ? 'Mock notification recorded.' : notified.sent ? 'Slack notification sent.'
-      : 'Slack delivery uncertain. Check the private channel. Do not resend.'
+    const status = !notification ? 'Mock notification recorded.' : notified.sent ? notification.confirmed
+      : notification.uncertain
     panel = operator ? `<h2>Waiting for reviewer</h2><p>${status} Refresh after the decision.</p>`
       : `<h2>${ask}</h2><p>Choose once. Only the operator can start the draft.</p>
         <div class="choices">${choices.map(o => `<article>${preview(o)}${button(o, labels[o])}</article>`).join('')}</div>`
@@ -50,11 +52,11 @@ export function render(role, snapshot, notified, choice, result, live, destinati
   return `<!doctype html><html lang="en"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Span · ${role}</title><link rel="stylesheet" href="/style.css">
-    <header><nav><b>◩ Span</b> Daily Work <small>${destination ? "Live" : "Mock"} Slack · ${live ? 'Live' : 'Mock'} Codex</small></nav></header>
+    <header><nav><b>◩ Span</b> Daily Work <small>${notification ? "Slack sign-in" : "Mock Slack"} · ${live ? 'Live' : 'Mock'} Codex</small></nav></header>
     <main><div class="line"><h1>${heading}</h1><small>${role}</small></div>
     <div class="grid"><section>${panel}
-    ${operator && destination && result?.id && ['completed', 'running'].includes(result.status) ? `<p>Job <code>${escape(result.id)}</code></p>` : ''}
-    ${destination ? '<a href="./">Refresh status</a>' : ''}</section><section>
+    ${operator && notification && result?.id && ['completed', 'running'].includes(result.status) ? `<p>Job <code>${escape(result.id)}</code></p>` : ''}
+    ${notification ? '<a href="./">Refresh status</a>' : ''}</section><section>
     <small>Pinned · ${snapshot.updated_at}</small><h2>${escape(snapshot.title)}</h2>
     <div class="spec">${escape(snapshot.body)}</div></section></div></main></html>`
 }

@@ -3,7 +3,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync } from 'node:fs'
+import { statSync, mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { issue, promptFor } from './layout.js'
@@ -26,13 +26,14 @@ async function setup(t, existing, name, adapters) {
   const messages = []
   const mock = { [team]: 'TTEST', [user]: 'UTEST', sub: 'UTEST' }
   const { server, announce, dailyURL } = await pilot(adapters ? { ...env, SLACK_OPERATOR_ID: "UOP", PILOT_ISSUE_URL: adapters.url,
-    PILOT_ISSUE_PROVIDER: adapters.provider } : env, dir, async (url, { headers, body }) => {
+    PILOT_NOTIFICATION_PROVIDER: adapters.notification, PILOT_ISSUE_PROVIDER: adapters.provider } : env, dir, async (url, { headers, body }) => {
     if (url === 'https://slack.com/openid/connect/keys')
       return Response.json({ keys: [{ kid: 'test', ...publicKey.export({ format: 'jwk' }) }] })
     const fields = Object.fromEntries(body)
     const ok = result => Response.json({ ok: true, ...result })
     switch (url) {
       case 'https://slack.com/api/auth.test':
+        mock.checked = true
         return ok({ team_id: mock[team] })
       case 'https://slack.com/api/chat.postMessage':
         assert.equal(headers.Authorization, 'Bearer xoxb-test')
@@ -233,9 +234,9 @@ for (const [index, option, title, fact, excluded] of [
   })
 }
 
-async function dailySetup(t, runner, dir, data, provider) {
+async function dailySetup(t, runner, dir, data, provider, notification) {
   const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, data ? 'team-issue' : 'offerbound-27', {
-    runner, provider, url: data?.html_url, read: url => {
+    runner, provider, notification, url: data?.html_url, read: url => {
       assert.notEqual(provider, 'fixture', 'fixture must not call GitHub')
       assert.ok(!dir, 'restart must use the pinned snapshot')
       if (data) { assert.equal(url, data.html_url); return data }
@@ -349,8 +350,8 @@ test('team issue requires a canonical issue and explicit selector', async () => 
 for (const provider of [undefined, 'fixture']) {
   const url = provider ? 'fixture://sample/widgets/issues/42' : data.html_url
   const source = { ...data, html_url: url }
-  for (const option of ['risks', 'criteria']) {
-    test('team issue handoff and restart for ' + (provider ?? 'default') + ' ' + option, async t => {
+  for (const notification of [undefined, 'preview']) for (const option of ['risks', 'criteria']) {
+    test('team issue handoff and restart for ' + [provider ?? 'default', notification ?? 'slack', option].join(' '), async t => {
       let jobs = 0
       const runner = (job, cwd, fd) => {
         jobs++
@@ -359,7 +360,7 @@ for (const provider of [undefined, 'fixture']) {
           '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"ready"}}\n' +
           '{"type":"turn.completed"}\n')
       }
-      const first = await dailySetup(t, runner, undefined, source, provider)
+      const first = await dailySetup(t, runner, undefined, source, provider, notification)
       const { input } = JSON.parse(readFileSync(join(first.dir, 'pilot.json')))
       const { extra, ...snapshot } = source
       assert.deepEqual(input.snapshot, snapshot)
@@ -367,11 +368,28 @@ for (const provider of [undefined, 'fixture']) {
         id: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'), revision: '2026-02-03T04-05-06Z',
       }])
       const preview = (await first.operator()).body
+      assert.equal((await first.reviewer()).status, 403)
+      assert.equal((await first.reviewer(option)).status, 403)
       assert.ok(preview.includes(url))
       assert.match(preview, /&lt;widget&gt;/)
       assert.doesNotMatch(preview, /Offerbound|<widget>/)
       assert.equal((await first.operator('notify')).status, 303)
-      assert.ok(!first.messages[0].text.includes(url))
+      assert.equal((await first.operator('notify')).status, 409)
+      assert.equal((await first.reviewer('notify')).status, 403)
+      assert.equal((await first.operator(option)).status, 403)
+      const status = (await first.operator()).body
+      if (notification === 'preview') {
+        assert.match(status, /Local preview saved/)
+        assert.equal(first.mock.checked, undefined)
+        assert.deepEqual(first.messages, [])
+        const file = join(first.dir, 'reviewer-preview.json')
+        assert.equal(statSync(file).mode & 0o077, 0)
+        assert.deepEqual(JSON.parse(readFileSync(file)), { summary: 'Decision waiting.', url: origin + first.path })
+      } else {
+        assert.match(status, /Slack notification sent/)
+        assert.equal(first.mock.checked, true)
+        assert.deepEqual(first.messages.map(m => m.text), ['Decision waiting. <' + origin + first.path + '|Review in Daily Work>'])
+      }
       assert.equal((await first.reviewer('application')).status, 403)
       assert.equal((await first.reviewer(option)).status, 303)
       const prompt = teamPrompt(option, source)
@@ -383,7 +401,8 @@ for (const provider of [undefined, 'fixture']) {
       first.server.close()
       await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP', PILOT_ISSUE_URL: issue },
         first.dir, null, 'team-issue'), /Unexpected issue/)
-      const next = await dailySetup(t, runner, first.dir, source, provider)
+      const next = await dailySetup(t, runner, first.dir, source, provider, notification)
+      assert.equal((await next.operator('notify')).status, 409)
       assert.match((await next.reviewer()).body, /ready/)
       assert.equal((await next.operator('start')).status, 409)
       assert.equal(jobs, 1)
@@ -400,4 +419,29 @@ test('invalid runner fails closed and explicit live layout runner discloses bill
   const page = (await operator()).body
   assert.match(page, /Start Codex · live/)
   assert.match(page, /Charges may apply/)
+})
+
+test('preview failure stays uncertain across restart and cannot become a Slack send', async t => {
+  const runner = () => assert.fail()
+  const preview = dir => dailySetup(t, runner, dir, undefined, undefined, 'preview')
+  const first = await preview()
+  const file = join(first.dir, 'reviewer-preview.json')
+  writeFileSync(file, 'existing')
+  assert.equal((await first.operator('notify')).status, 303)
+  first.server.close()
+  await assert.rejects(dailySetup(t, runner, first.dir), /configuration changed/)
+  const next = await preview(first.dir)
+  assert.match((await next.operator()).body, /Preview write uncertain/)
+  assert.equal((await next.operator('notify')).status, 409)
+  assert.equal(readFileSync(file, 'utf8'), 'existing')
+  assert.equal((await next.reviewer('application')).status, 303)
+  assert.match((await next.operator()).body, /Decision saved/)
+})
+
+test('reject unknown notification settings and preview outside Daily Work before I/O', async () => {
+  const preview = { ...env, PILOT_NOTIFICATION_PROVIDER: 'preview' }
+  await assert.rejects(pilot(preview), /Daily Work/)
+  for (const value of ['', 'local', 'Preview'])
+    await assert.rejects(pilot({ ...env, PILOT_NOTIFICATION_PROVIDER: value }, undefined, null,
+      'offerbound-27'), /Unknown notification provider/)
 })

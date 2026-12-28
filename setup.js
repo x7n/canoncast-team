@@ -115,7 +115,7 @@ export async function main(action, home = homedir(), read) {
   })
   check('HTTPS', 'Set PILOT_ORIGIN to a canonical https://host without a trailing slash.', () =>
     validOrigin(config.PILOT_ORIGIN))
-  check('Slack workspace', 'Check team and channel IDs, client ID, client secret and bot token.', () =>
+  check('Slack workspace', 'Check notification provider, Slack sign-in and, for Slack delivery, channel and bot token.', () =>
     validWorkspace(config, true))
   check('Slack roles', 'Use distinct operator and reviewer member IDs.', () =>
     validOperator(config) && validMember(config.SLACK_REVIEWER_ID))
