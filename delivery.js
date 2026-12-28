@@ -58,22 +58,22 @@ export function draftRevision(draft) {
 export function observe(db, runId, receipt, running = false) {
   if (!receipt?.id) return
   const record = db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,attempt,detail)
-    SELECT ?, 'job', ?, 'runner', ?, ?
+    SELECT ?, 'job', ?, ?, ?, ?
     WHERE NOT EXISTS (SELECT 1 FROM delivery_events WHERE run=? AND kind='completed')
     ON CONFLICT(run,kind) DO NOTHING`)
-  if (receipt.thread) record.run(runId, 'thread', receipt.id, null, runId)
+  if (receipt.thread) record.run(runId, 'thread', 'runner', receipt.id, null, runId)
   if (receipt.status === 'completed') {
-    record.run(runId, 'completed', receipt.id, JSON.stringify({
+    record.run(runId, 'completed', 'runner', receipt.id, JSON.stringify({
       revision: draftRevision(receipt.draft), model: receipt.model, usage: receipt.usage,
     }), runId)
-  } else if (!running) record.run(runId, 'uncertain', receipt.id, null, runId)
+  } else if (!running) record.run(runId, 'uncertain', 'system', receipt.id, null, runId)
 }
 
 export function verify(db, runId, job, action) {
   const match = /^(accept|rework)-([a-f0-9]{64})$/.exec(action)
   if (!match) return 'unsupported'
   const [, verdict, revision] = match
-  if (job?.status !== 'completed' || !job.draft.trim() || revision !== draftRevision(job.draft))
+  if (job?.status !== 'completed' || revision !== draftRevision(job.draft))
     return 'conflict'
   return db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,attempt,detail)
     SELECT run,'verdict','verified','reviewer',attempt,? FROM delivery_events

@@ -343,7 +343,7 @@ test('ambiguous Slack and Codex attempts survive restart and reconcile late even
   writeFileSync(file, usable)
   const page = (await reviewer()).body
   assert.match(page, /Late draft/)
-  assert.match(page, /runner · uncertain[\s\S]*runner · completed/)
+  assert.match(page, /system · uncertain[\s\S]*runner · completed/)
   assert.match(page, /Reported model · unknown/)
   assert.equal((await reviewer(page.match(/rework-[a-f0-9]{64}/)[0])).status, 303)
   assert.match((await operator()).body, /Rework requested/)
