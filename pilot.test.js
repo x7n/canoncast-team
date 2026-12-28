@@ -316,3 +316,14 @@ test('ambiguous Slack and Codex attempts survive restart and reconcile late even
   assert.match((await reviewer()).body, /Late draft/)
   assert.deepEqual(messages, [])
 })
+
+test('Daily Work rejects a truncated database before initialization can recreate a send', async t => {
+  const first = await dailySetup(t, () => assert.fail())
+  assert.equal((await first.operator('notify')).status, 303)
+  first.server.close()
+  await once(first.server, 'close')
+  const db = join(first.dir, 'decision.sqlite')
+  writeFileSync(db, '')
+  await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP' }, first.dir, null, 'offerbound-27'), /no such table/)
+  assert.equal(readFileSync(db).length, 0)
+})
