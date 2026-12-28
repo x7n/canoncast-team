@@ -1,3 +1,4 @@
+import { validMember, validOperator, validOrigin, validWorkspace } from './pilot-config.js'
 import { execFileSync } from 'node:child_process'
 import { accessSync, constants, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -55,7 +56,7 @@ export function supported(version) {
 }
 
 export async function main(action, home = homedir(), read = githubRead) {
-  if (!['setup', 'preflight', 'github'].includes(action)) throw Error()
+  if (!['setup', 'preflight', 'github'].includes(action)) throw Error('Unsupported setup action')
   const root = join(home, '.canoncast-team')
   const file = join(root, 'config.env')
   const data = join(root, 'data')
@@ -71,7 +72,9 @@ export async function main(action, home = homedir(), read = githubRead) {
   privateEntry(root, true)
   privateEntry(file, false)
   const config = util.parseEnv(readFileSync(file, 'utf8'))
-  const value = key => typeof config[key] === 'string' && config[key].trim() === config[key] ? config[key] : ''
+  for (const key of keys) {
+    if (config[key]?.trim() !== config[key]) config[key] = ''
+  }
   let passed = true
   function check(label, fix, test) {
     try {
@@ -85,7 +88,7 @@ export async function main(action, home = homedir(), read = githubRead) {
     return false
   }
 
-  const directory = value('CORE_DIR')
+  const directory = config.CORE_DIR
   check('Core', 'Set absolute CORE_DIR to a clean checkout at 7006df2 and rebuild it.', () => {
     if (!isAbsolute(directory)) return false
     const core = resolve(directory)
@@ -104,16 +107,12 @@ export async function main(action, home = homedir(), read = githubRead) {
     accessSync(data, constants.R_OK | constants.W_OK | constants.X_OK)
     return true
   })
-  check('HTTPS', 'Set PILOT_ORIGIN to a canonical https://host without a trailing slash.', () => {
-    const origin = value('PILOT_ORIGIN')
-    return origin.startsWith('https://') && new URL(origin).origin === origin
-  })
+  check('HTTPS', 'Set PILOT_ORIGIN to a canonical https://host without a trailing slash.', () =>
+    validOrigin(config.PILOT_ORIGIN))
   check('Slack workspace', 'Check team and channel IDs, client ID, client secret and bot token.', () =>
-    /^T[A-Z0-9]+$/.test(value('SLACK_TEAM_ID')) && /^[CG][A-Z0-9]+$/.test(value('SLACK_CHANNEL_ID')) &&
-    value('SLACK_CLIENT_ID') && value('SLACK_CLIENT_SECRET') && /^xoxb-\S+$/.test(value('SLACK_BOT_TOKEN')))
+    validWorkspace(config, true))
   check('Slack roles', 'Use distinct operator and reviewer member IDs.', () =>
-    ['SLACK_OPERATOR_ID', 'SLACK_REVIEWER_ID'].every(key => /^[UW][A-Z0-9]+$/.test(value(key))) &&
-    config.SLACK_OPERATOR_ID !== config.SLACK_REVIEWER_ID)
+    validOperator(config) && validMember(config.SLACK_REVIEWER_ID))
   console.log('SKIP TLS, private routing, Slack credentials and membership. Verify manually.')
   check('Codex flags', 'Install a compatible Codex CLI with the required exec flags (see README).', () => {
     const help = command('codex', ['exec', '--help'], root)
@@ -121,7 +120,7 @@ export async function main(action, home = homedir(), read = githubRead) {
       '--no-subagents', '--sandbox', 'read-only', '--disable', '--config'].every(flag => help.includes(flag))
   })
   console.log('SKIP Codex login, feature support and execution. Confirm login and budget manually.')
-  const url = value('PILOT_ISSUE_URL')
+  const url = config.PILOT_ISSUE_URL
   const valid = check('GitHub URL', 'Set canonical PILOT_ISSUE_URL as in ALPHA.md.', () => issueEndpoint(url))
   if (valid && action === 'github') {
     let issue

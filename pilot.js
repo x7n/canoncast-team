@@ -1,3 +1,4 @@
+import { validMember, validOperator, validOrigin, validWorkspace } from './pilot-config.js'
 import { dailyInput, dailyActions } from './browser/daily.js'
 import { pilotInput } from './restore.js'
 import { randomUUID, createHmac, createPublicKey, verify } from 'node:crypto'
@@ -20,14 +21,12 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
       (typeof adapters.runner !== 'function' || adapters.runner === runTeam ||
        (teamIssue && adapters.runner === runLayout))) throw Error('Invalid daily runner')
   const operator = daily ? env.SLACK_OPERATOR_ID : undefined
-  if (daily && (!/^[UW][A-Z0-9]+$/.test(operator) || operator === env.SLACK_REVIEWER_ID))
+  if (daily && !validOperator(env))
     throw Error('Distinct Slack operator required')
   const { PILOT_ORIGIN: origin, SLACK_TEAM_ID: team, SLACK_CHANNEL_ID: channel,
     SLACK_REVIEWER_ID: user, SLACK_CLIENT_ID: client_id, SLACK_CLIENT_SECRET: client_secret,
     SLACK_BOT_TOKEN: bot } = env
-  if (!origin?.startsWith('https://') || new URL(origin).origin !== origin ||
-      !/^T[A-Z0-9]+$/.test(team) || !/^[CG][A-Z0-9]+$/.test(channel) ||
-      !/^[UW][A-Z0-9]+$/.test(user) || !client_id || !client_secret || !bot?.startsWith('xoxb-'))
+  if (!validOrigin(origin) || !validWorkspace(env) || !validMember(user))
     throw new Error('Invalid Slack configuration')
 
   const input = daily ? await dailyInput(dir, adapters.read, env.PILOT_ISSUE_URL) : pilotInput(name)

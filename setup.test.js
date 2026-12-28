@@ -24,7 +24,6 @@ test('disposable setup, local probes and authorized mock read', async t => {
   })
   const lines = []
   for (const method of ['log', 'error']) t.mock.method(console, method, (...args) => lines.push(args.join(' ')))
-  await assert.rejects(main('start', home))
   await assert.rejects(main('preflight', home))
   assert.deepEqual(readdirSync(home), [])
   assert.ok(await main('setup', home))
@@ -67,6 +66,10 @@ echo '--json --ephemeral --ignore-user-config --skip-git-repo-check --no-subagen
   }
   assert.ok(await main('preflight', home, read))
   assert.equal(reads, 0)
+  await assert.rejects(main('start', home, read), /Unsupported setup action/)
+  assert.equal(reads, 0)
+  assert.deepEqual(readdirSync(data), ['state'])
+  assert.equal(readFileSync(join(data, 'state'), 'utf8'), 'unchanged')
   assert.ok(await main('github', home, read))
   assert.equal(reads, 1)
   assert.equal(await main('github', home, () => { throw Error('private-marker') }), false)
@@ -76,6 +79,10 @@ echo '--json --ephemeral --ignore-user-config --skip-git-repo-check --no-subagen
     assert.equal(await main('github', home, read), false)
   }
   assert.equal(reads, 4)
+  for (const token of ['xoxb-', 'xoxb-two words']) {
+    save({ SLACK_BOT_TOKEN: token })
+    assert.equal(await main('preflight', home), false)
+  }
   const nested = join(home, 'other', 'nested')
   mkdirSync(nested, { recursive: true })
   symlinkSync(nested, join(home, 'link'))
