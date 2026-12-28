@@ -165,3 +165,44 @@ Check again for late writes, inspect private events.jsonl and investigate
 ambiguous results manually. Never clear a claim, copy or restore state,
 or create a replacement trial to retry. There is no exactly-once guarantee,
 automatic recovery, provider deduplication or power-loss protection.
+
+## Daily Work for Offerbound #27
+
+This selector replaces the export trial steps above. An administrator prepares
+the HTTPS origin, Slack app and private channel as above, sets all listed
+variables plus `SLACK_OPERATOR_ID` (a different member in the same workspace),
+and configures trusted GitHub CLI read access and the [Codex prerequisites](README.md#shared-cli-prerequisites).
+Keep one backend and one dedicated, persistent private directory.
+
+```sh
+umask 077
+mkdir "$HOME/daily-27"   # first setup only
+npm run pilot -- "$HOME/daily-27" offerbound-27
+```
+
+Always include the selector. The legacy export mode without a selector posts
+on startup. This mode reads only the reviewed issue on first setup, pins it
+and prints the sign-in URL. Give that URL to the operator privately. Neither
+participant needs a terminal. Use separate browser profiles.
+
+1. The operator signs in with Slack, checks the pinned snapshot, destination
+   and reviewer, then selects **Send Slack notification**. Only the status
+   and authenticated link go to Slack. There is no automatic follow-up post.
+2. The assigned reviewer follows the Slack link, signs in and chooses the
+   mobile hierarchy once. The operator refreshes and checks the brief.
+3. **Start Codex · live** authorizes one potentially billable draft from the
+   pinned title, body and decision. Both roles can refresh to see the unverified
+   final answer. No repository checkout, edits or issue comments are involved.
+4. For an uncertain send, check the channel. The reviewer can still follow a
+   delivered link. For an uncertain launch, refresh to reconcile late events
+   against the displayed job ID. Escalate unresolved cases to the administrator
+   to inspect the original channel or private runner records. Never resend,
+   clear claims or start a replacement run. A crash after a claim may leave
+   zero sends or launches.
+5. Restart with the same command, directory and configuration. The link stays
+   stable and sessions expire. Preserve the database, binding and event files
+   together. Missing or damaged state requires manual investigation.
+
+For local preflight, `SPAN_READ_27=yes npm test` includes the scoped GitHub
+read. Slack authentication and delivery and Codex execution are simulated.
+The [participant preview](README.md) uses local capabilities in place of Slack.
