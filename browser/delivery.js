@@ -36,7 +36,7 @@ export function deliveryView(events, result, operator) {
     `<li><b>${name} · ${states[id]}</b> — ${expected}${dependency ? ' (after ' + names[dependency] + ')' : ''}
       ${eventsFor(id).map(observation).join('')}</li>`).join('')
   const usage = receipt?.usage
-  const attempt = dispatch ? `<p>Attempt 1 · ${escape(dispatch.detail)} · ${plan.strategy}
+  const attempt = dispatch ? `<p>Recorded attempt 1 · ${escape(dispatch.detail)} · ${plan.strategy}
     ${operator ? ' · ' + escape(dispatch.attempt) : ''}<br>
     Requested model · runner default (ID unknown) · Reported model · ${escape(receipt?.model ?? 'unknown')}<br>
     Tokens in/out · ${usage ? usage.input + '/' + usage.output : 'unknown'} · Cost, queue, runtime and fallback · unknown</p>` : ''
@@ -56,7 +56,7 @@ export function deliveryView(events, result, operator) {
      <p>Record one final verdict. Rework requires a new run.</p>
      <form method="post" action="./accept-${receipt.revision}"><button>Accept draft</button></form>
      <form method="post" action="./rework-${receipt.revision}"><button>Request rework</button></form>` : ''
-  return { verdict, controls, html: `<section aria-label="Delivery">
+  return { unavailable: receipt && !matches, verdict, controls, html: `<section aria-label="Delivery">
     <small>Delivery · ${plan.version} · ${escape(provider)}</small>
     <h2>Plan and progress</h2>
     <div class="flow" aria-hidden="true">${graph}</div>

@@ -33,6 +33,8 @@ export function render(role, snapshot, notified, choice, result, live, notificat
     panel = operator ? `<h2>Waiting for reviewer</h2><p>${status} Refresh after the decision.</p>`
       : `<h2>${ask}</h2><p>Choose once. Only the operator can start the draft.</p>
         <div class="choices">${choices.map(o => `<article>${preview(o)}${button(o, labels[o])}</article>`).join('')}</div>`
+  } else if (delivery?.unavailable) {
+    panel = `<h2>Draft evidence unavailable</h2><p>Check the original job and event file. Do not retry.</p>${decision}`
   } else if (result.status === 'pending dispatch') {
     panel = operator
       ? `<h2>Ready to start</h2>${decision}<h3>Brief preview</h3>

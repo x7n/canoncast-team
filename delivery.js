@@ -68,12 +68,13 @@ export function observe(db, runId, receipt, running = false) {
 }
 
 export function verify(db, runId, job, action) {
-  if (job?.status !== 'completed' || !job.draft.trim()) return false
-  const revision = draftRevision(job.draft)
-  const verdict = ['accept', 'rework'].find(value => action === value + '-' + revision)
-  if (!verdict) return false
+  const match = /^(accept|rework)-([a-f0-9]{64})$/.exec(action)
+  if (!match) return 'unsupported'
+  const [, verdict, revision] = match
+  if (job?.status !== 'completed' || !job.draft.trim() || revision !== draftRevision(job.draft))
+    return 'conflict'
   return db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,attempt,detail)
     SELECT run,'verdict','verified','reviewer',attempt,? FROM delivery_events
     WHERE run=? AND kind='completed' AND attempt=? AND json_extract(detail,'$.revision')=?
-    ON CONFLICT(run,kind) DO NOTHING`).run(JSON.stringify({ verdict, revision }), runId, job.id, revision).changes
+    ON CONFLICT(run,kind) DO NOTHING`).run(JSON.stringify({ verdict, revision }), runId, job.id, revision).changes ? 'saved' : 'conflict'
 }

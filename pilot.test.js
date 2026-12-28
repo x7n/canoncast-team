@@ -532,7 +532,8 @@ test('no-send rehearsal records one mock attempt and reviewer verdict across res
   writeFileSync(file, readFileSync(file, 'utf8').replace('three risks', 'different'))
   const changed = (await next.reviewer()).body
   assert.match(changed, /Original draft unavailable/)
-  assert.doesNotMatch(changed, /Draft accepted|Accept draft/)
+  assert.match(changed, /Draft evidence unavailable/)
+  assert.doesNotMatch(changed, /Draft accepted|Accept draft|Unverified draft|different/)
 })
 
 test('unavailable and reversed times remain unknown', () => {

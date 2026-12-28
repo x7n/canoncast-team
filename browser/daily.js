@@ -104,8 +104,9 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
           running = false
           if (closed) db.close()
         })
-      } else if (delivery && !operator && /^(accept|rework)-[a-f0-9]{64}$/.test(action)) {
-        if (!verify(db, runId, job, action)) return send(409)
+      } else if (delivery && !operator) {
+        const status = verify(db, runId, job, action)
+        if (status !== 'saved') return send(status === 'unsupported' ? 403 : 409)
       } else return send(403)
       redirect(path)
     },
