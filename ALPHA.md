@@ -21,7 +21,28 @@ Expect no failures and one skipped live read. Tests use disposable state,
 synthetic Slack identities, mock issue data and simulated runner events.
 Stop here for rehearsal.
 
-## Preflight for an authorized live run
+## Private setup and preflight
+
+From `team` on macOS or Linux with the prerequisites above, run once:
+
+```sh
+npm run setup
+```
+
+This creates `~/.canoncast-team/config.env` (600) and an empty
+`~/.canoncast-team/data` (700) under a private directory. Repeating setup
+preserves existing configuration and state. Never use setup to repair missing
+files from a previous trial. Use a dedicated account with a private local
+home outside all repositories, without cloud sync. Keep the default umask
+or use 077. Setup installs nothing. Windows permissions are unsupported.
+
+Edit the private, trusted `config.env` in Node env-file format. Use only the
+template keys, once each. Quote values containing spaces or `#`. Set `CORE_DIR`
+to the absolute path of the trusted built Git checkout. Never put secrets in
+command arguments, logs or version control. Use a clean shell with the template
+variables unset, including `CORE_DIR` from rehearsal. Shell variables override
+`--env-file` at startup, while preflight reads the file directly.
+
 
 - Choose a team-owned GitHub.com issue, with a title (≤256 characters) and
   nonempty body (≤8,000 characters). Review both for sensitive content and
@@ -33,18 +54,32 @@ Stop here for rehearsal.
   channel, invited bot and two consenting members. Verify channel membership
   manually. Set `SLACK_OPERATOR_ID` distinct from `SLACK_REVIEWER_ID`.
 - Set `PILOT_ISSUE_URL` to the exact canonical
-  `https://github.com/OWNER/REPO/issues/NUMBER` in the private environment.
+  `https://github.com/OWNER/REPO/issues/NUMBER` in `config.env`.
   Confirm the [Codex CLI and login](README.md#shared-cli-prerequisites), budget,
   proxy access and trusted storage. Never log URLs, secrets or trial files.
 
+Run `node setup.js preflight` for offline checks. Use the same shell PATH
+for both checks and any later authorized startup. Fix every FAIL and repeat.
+A zero exit only covers the reported checks. Git HEAD and tracked changes
+plus readable build files cannot establish build provenance. Access checks
+do not write a probe file or establish disk capacity. Codex help only
+checks advertised flags. Verify all SKIP items manually.
+
+Only with permission, run `node setup.js github` to check issue access.
+This also makes one authenticated GET to api.github.com using the same
+GitHub CLI credential and issue validation as startup. No issue is saved
+or displayed. Neither preflight starts a server, contacts Slack or runs
+a draft. Trust your local Git, gh and Codex executables.
+
 ## First run
 
-From `team`, with a new path outside all checkouts on persistent local disk:
+Check that data is empty for a **new** trial. Use a separate private OS
+account for each new trial with this setup. Only for a separately authorized later live
+run, start the existing pilot from `team` after preflight:
 
 ```sh
 umask 077
-trial="$HOME/team-alpha-01"
-mkdir "$trial" && npm run pilot -- "$trial" team-issue
+node --env-file="$HOME/.canoncast-team/config.env" live.js "$HOME/.canoncast-team/data" team-issue
 ```
 
 Startup reads and pins the issue once. Never omit the selector. The legacy
@@ -65,7 +100,7 @@ default can post on startup. Keep the terminal private.
 
 ## Recovery
 
-Restart with `npm run pilot -- "$trial" team-issue` using the original path,
+For an authorized restart, repeat the first-run command with the original account, path,
 code and environment. Sign in again. The URL and snapshot persist. A restart
 does not send or dispatch. If delivery is uncertain, inspect the channel.
 If launch is uncertain, refresh and reconcile the job ID with the original

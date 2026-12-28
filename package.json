@@ -12,6 +12,7 @@
     "pilot": "node live.js",
     "browser": "node browser/demo.js",
     "participant": "node browser/participant.js",
-    "demo": "node demo.js"
+    "demo": "node demo.js",
+    "setup": "node setup.js setup"
   }
 }
