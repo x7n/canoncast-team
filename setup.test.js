@@ -83,6 +83,18 @@ echo '${output}'`)
   assert.equal(readFileSync(join(data, 'state'), 'utf8'), 'unchanged')
   assert.ok(await main('github', home, read))
   assert.equal(reads, 1)
+  const local = { PILOT_ISSUE_PROVIDER: 'fixture', PILOT_ISSUE_URL: 'fixture://sample/widgets/issues/42' }
+  save(local)
+  assert.ok(await main('preflight', home, read))
+  assert.equal(await main('github', home, read), false)
+  for (const bad of [{ PILOT_ISSUE_PROVIDER: 'fixture' }, { PILOT_ISSUE_PROVIDER: './module.js' },
+    { PILOT_ISSUE_PROVIDER: '' }, { ...local, PILOT_ISSUE_URL: local.PILOT_ISSUE_URL + '?other' }]) {
+    save(bad)
+    assert.equal(await main('github', home, read), false)
+    assert.equal(await main('preflight', home, read), false)
+  }
+  assert.equal(reads, 1)
+  save()
   assert.equal(await main('github', home, () => { throw Error('private-marker') }), false)
   for (const [key, value] of Object.entries({ SLACK_OPERATOR_ID: 'U2', PILOT_ORIGIN: 'http://example.test',
     SLACK_TEAM_ID: 'U1', PILOT_ISSUE_URL: 'https://evil.example' })) {

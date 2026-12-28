@@ -1,28 +1,27 @@
-import { pinTeamIssue, teamDecision } from '../team-issue.js'
-import { createHash, randomUUID } from 'node:crypto'
+import { teamDecision } from '../team-issue.js'
+import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { briefStatus, dispatchResolved, initializeJobs, runLayout, runTeam } from '../dispatch.js'
-import { githubRead, intake, pin } from '../layout.js'
+import { intake, pin } from '../layout.js'
 import { options } from './views.js'
 import { question, render } from './handoff.js'
 
-// Reuse the exact reviewed snapshot and link even if GitHub is unavailable.
-export async function dailyInput(dir, read, url) {
+// Reuse the exact reviewed snapshot and link even if the provider is unavailable.
+export async function dailyInput(dir, read, source) {
   const file = join(dir, 'pilot.json')
   const saved = existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).input
-  const team = url !== undefined
-  const snapshot = team
-    ? pinTeamIssue(url, saved ? saved.snapshot : await (read ?? githubRead)(url))
-    : pin(saved ? saved.snapshot : await (read ?? intake)())
-  const evidenceId = team ? createHash('sha256').update(JSON.stringify(snapshot)).digest('hex') : 'x7n.offerbound.27'
+  const team = source !== undefined
+  const context = team && (saved ? source.restore(saved.snapshot) : await source.read())
+  const snapshot = team ? context.snapshot : pin(saved ? saved.snapshot : await (read ?? intake)())
+  const evidence = team ? context.evidence : { id: 'x7n.offerbound.27', revision: snapshot.updated_at.replaceAll(':', '-') }
   const runId = saved ? saved.request.runId : randomUUID()
   if (!/^[0-9a-f-]{36}$/.test(runId)) throw Error('Invalid run')
   const input = { snapshot, request: { version: 1, runId, decisionId: team ? 'draft' : 'mobile', revision: 1,
     reviewer: 'participant', question: team ? teamDecision.question : question,
     options: team ? teamDecision.options : options,
-    evidence: [{ id: evidenceId, revision: snapshot.updated_at.replaceAll(':', '-') }] } }
+    evidence: [evidence] } }
   if (saved) {
     // Validate before DecisionGate or any schema initializer can recreate lost state.
     const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
