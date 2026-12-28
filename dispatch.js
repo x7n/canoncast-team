@@ -92,7 +92,14 @@ export async function dispatch(dir, run = launch) {
   const prompt = input ? restorePrompt(input, option) :
     `Synthetic job ${id}. Without tools, draft one short sentence for an export brief ` +
     `for ${option} only. Do not imply permissions changed. Return only the sentence.`
-  const db = new DatabaseSync(path)
+  return dispatchResolved(dir, view, run, prompt)
+}
+
+// Trusted callers supply a resolved gate view and an explicit runner.
+export async function dispatchResolved(dir, view, run, prompt) {
+  const job = briefJob(view)
+  const { id, option } = job
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   let claimed
   try {
     db.exec(`PRAGMA busy_timeout=5000;

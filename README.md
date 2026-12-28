@@ -122,3 +122,23 @@ still discards everything. The card shows decision state only.
 
 Full local tests use file-backed core and substitute a process that exits
 after writing simulated events. CI checks syntax and the card only.
+
+## Span · Browser walkthrough
+
+With the same trusted built CORE_DIR and Node setup above, run `npm run browser`
+and open the printed loopback address on a trusted machine. Keep it local.
+Everyone with the run URL plays both roles. Use synthetic text only. There is
+no authentication, external notification, real runner, or GitHub access.
+The server retains temporary SQLite files and open gates until shutdown.
+Ctrl+C removes the demo directory on normal exit. Restarting invalidates URLs.
+
+1. Use the pinned Offerbound #27 URL. Edit the question and descriptions
+   and pick a fictional reviewer. The two layout types stay fixed. The mock
+   result uses only the chosen type, never free text. Inspect both previews.
+2. Send the mock notification, then choose once as reviewer. Reload to
+   verify the saved choice. Start Codex as operator and wait for the spec.
+3. In a separate new run, choose the other layout. Under Demo recovery
+   scenario start with a missing receipt. Reload and verify start stays locked.
+   Reconciliation guidance is illustrative. No real runner logs exist.
+
+Run `npm test` for local integration checks. CI only checks syntax and card tests.
