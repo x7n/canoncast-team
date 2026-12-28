@@ -145,8 +145,9 @@ Run `npm test` for local integration checks. CI only checks syntax and card test
 
 ## Span · Private participant handoff
 
-This separate path uses one read-only GitHub CLI GET for the fixed
-Offerbound #27 issue at startup. It rejects changed title/body content,
+This separate path uses one read-only GitHub API GET for the fixed
+Offerbound #27 issue at startup. The GitHub CLI credential stays in memory for
+that request. Redirects are disabled. It rejects changed title/body content,
 other URLs and pull requests. Only the canonical URL, number, update time,
 title and body enter the private snapshot. No comments, linked issues,
 repository checkout, browser text or Slack integration. The decision and

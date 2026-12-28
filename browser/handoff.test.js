@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import { mkdtempSync, readFileSync, rmSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { intake, issue, pin, promptFor } from '../layout.js'
+import { createServer } from "node:http"
+import { once } from "node:events"
+import { intake, issue, pin, promptFor, readIssue } from '../layout.js'
 import { handoff } from './handoff.js'
 
 const fixture = {
@@ -74,7 +76,7 @@ async function check(t, data) {
 
 test('capabilities, decision, single claim and result projection', t => check(t, fixture))
 test('GitHub #27 with disposable mock handoff', { skip: process.env.SPAN_READ_27 !== 'yes' },
-  t => check(t, intake()))
+  async t => check(t, await intake()))
 
 test('partial receipt locks start and keeps the job ID operator-only', async t => {
   const { server, operator, reviewer } = await handoff(disposable(t), fixture,
@@ -88,4 +90,17 @@ test('partial receipt locks start and keeps the job ID operator-only', async t =
   const html = await (await fetch(reviewer)).text()
   assert.match(html, /Launch uncertain/)
   assert.doesNotMatch(html, /brief:|private|<button>/)
+})
+
+test('an issue transfer cannot trigger a second GET', async t => {
+  const requests = []
+  const server = createServer((req, res) => {
+    requests.push(req.url)
+    res.writeHead(301, { Location: '/transferred' })
+    res.end()
+  }).listen(0, '127.0.0.1')
+  t.after(() => server.close())
+  await once(server, 'listening')
+  await assert.rejects(readIssue('http://127.0.0.1:' + server.address().port + '/issue', 'dummy'))
+  assert.deepEqual(requests, ['/issue'])
 })

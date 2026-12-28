@@ -18,12 +18,30 @@ export function pin(data) {
   return Object.freeze({ html_url: issue, number: 27, title, body, updated_at: data.updated_at })
 }
 
-export function intake() {
+// No redirect may turn the authorized read into a request to another issue.
+export async function readIssue(url, token) {
+  const response = await fetch(url, {
+    redirect: 'error', signal: AbortSignal.timeout(15000),
+    headers: { Authorization: 'Bearer ' + token, 'User-Agent': 'Span-local-participant' },
+  })
+  if (response.status !== 200) throw Error('GitHub read failed')
+  const chunks = []
+  let length = 0
+  for await (const chunk of response.body) {
+    length += chunk.length
+    if (length > 131072) throw Error('Issue response too large')
+    chunks.push(chunk)
+  }
+  return JSON.parse(Buffer.concat(chunks).toString('utf8'))
+}
+
+export async function intake() {
   let data
   try {
-    data = JSON.parse(execFileSync('gh', ['api', '--hostname', 'github.com', '--method', 'GET',
-      'repos/x7n/offerbound/issues/27'], { encoding: 'utf8', timeout: 15000, maxBuffer: 131072,
-      stdio: ['ignore', 'pipe', 'ignore'] }))
+    const token = execFileSync('gh', ['auth', 'token', '--hostname', 'github.com'],
+      { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+    if (!token) throw Error()
+    data = await readIssue('https://api.github.com/repos/x7n/offerbound/issues/27', token)
   } catch {
     throw Error('Could not read Offerbound #27. Check GitHub CLI access.')
   }
