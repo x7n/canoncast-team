@@ -12,7 +12,7 @@ import { simulate } from './simulate.js'
 export const question = 'What should lead each mobile row?'
 const reviewer = 'participant'
 
-export function render(role, snapshot, notified, choice, result, live, notification, team = false) {
+export function render(role, snapshot, notified, choice, result, live, notification, team = false, delivery) {
   const heading = team ? escape(snapshot.html_url) : 'Offerbound #27'
   const decisionSpec = team ? teamDecision : { question, options, names, row }
   const { question: ask, options: choices, names: labels, row: preview } = decisionSpec
@@ -41,7 +41,7 @@ export function render(role, snapshot, notified, choice, result, live, notificat
         ${button('start', live ? 'Start Codex · live' : 'Start Codex · mock')}`
       : `<h2>Waiting for operator</h2>${decision}<p>Refresh to check for a draft.</p>`
   } else if (result.status === 'completed') {
-    panel = `<h2>Completed · Unverified draft</h2><div class="spec">${escape(result.draft)}</div>${decision}`
+    panel = `<h2>Completed · ${delivery?.verdict ?? 'Unverified draft'}</h2><div class="spec">${escape(result.draft)}</div>${decision}`
   } else if (result.status === 'running') {
     panel = `<h2>Running</h2><p>Refresh to check for a draft.</p>${decision}`
   } else {
@@ -54,9 +54,10 @@ export function render(role, snapshot, notified, choice, result, live, notificat
     <title>Span · ${role}</title><link rel="stylesheet" href="/style.css">
     <header><nav><b>◩ Span</b> Daily Work <small>${notification ? "Slack sign-in" : "Mock Slack"} · ${live ? 'Live' : 'Mock'} Codex</small></nav></header>
     <main><div class="line"><h1>${heading}</h1><small>${role}</small></div>
-    <div class="grid"><section>${panel}
+    ${delivery?.html ?? ''}
+    <div class="grid"><section id="draft">${panel}${delivery?.controls ?? ''}
     ${operator && notification && result?.id && ['completed', 'running'].includes(result.status) ? `<p>Job <code>${escape(result.id)}</code></p>` : ''}
-    ${notification ? '<a href="./">Refresh status</a>' : ''}</section><section>
+    ${notification ? '<a href="./">Refresh status</a>' : ''}</section><section id="issue">
     <small>Pinned · ${snapshot.updated_at}</small><h2>${escape(snapshot.title)}</h2>
     <div class="spec">${escape(snapshot.body)}</div></section></div></main></html>`
 }

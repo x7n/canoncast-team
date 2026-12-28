@@ -1,0 +1,66 @@
+import { plan, draftRevision } from '../delivery.js'
+import { escape } from './views.js'
+
+export function elapsed(start, end) {
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || end < start) return 'unknown'
+  const seconds = (end - start) / 1000
+  return seconds < 60 ? seconds + ' s' : Math.floor(seconds / 60) + ' min ' + Math.floor(seconds % 60) + ' s'
+}
+
+export function deliveryView(events, result, operator) {
+  const { pinned, claimed, confirmed, decided, dispatch, completed, verified } = events
+  const { provider, evidence } = JSON.parse(pinned.detail)
+  const receipt = completed && JSON.parse(completed.detail)
+  const matches = receipt && result?.status === 'completed' && receipt.revision === draftRevision(result.draft)
+  const verdict = matches && verified ? (JSON.parse(verified.detail).verdict === 'accept'
+    ? 'Draft accepted' : 'Rework requested') : undefined
+  const states = {
+    input: 'Pinned',
+    notice: confirmed ? 'Confirmed' : claimed ? 'Delivery uncertain' : 'Waiting for operator',
+    choice: decided ? escape(decided.detail) : claimed ? 'Waiting for reviewer' : 'Waiting for handoff',
+    job: completed ? matches ? 'Completed' : 'Check evidence' : dispatch ?
+      result?.status === 'running' ? 'Running' : 'Reconcile launch' : decided ? 'Waiting for operator' : 'Waiting for decision',
+    verdict: verdict ?? (verified ? 'Check evidence' : matches && result.draft.trim() ? 'Waiting for reviewer' : 'Waiting for draft'),
+  }
+  const names = Object.fromEntries(plan.steps.map(([id,, name]) => [id, name]))
+  const graph = plan.steps.map(([id,, name]) =>
+    `<div class="${eventsFor(id).length ? 'observed' : ''}"><b>${name}</b><br>${states[id]}</div>`).join('')
+  function eventsFor(id) {
+    return Object.values(events).filter(row => row.step === id)
+  }
+  function observation(row) {
+    const time = Number.isSafeInteger(row.at) ? new Date(row.at).toISOString() : 'unknown'
+    return `<div>${time} · ${row.actor} · ${row.kind}</div>`
+  }
+  const list = plan.steps.map(([id, dependency, name, expected]) =>
+    `<li><b>${name} · ${states[id]}</b> — ${expected}${dependency ? ' (after ' + names[dependency] + ')' : ''}
+      ${eventsFor(id).map(observation).join('')}</li>`).join('')
+  const usage = receipt?.usage
+  const attempt = dispatch ? `<p>Attempt 1 · ${escape(dispatch.detail)} · ${plan.strategy}
+    ${operator ? ' · ' + escape(dispatch.attempt) : ''}<br>
+    Requested model · runner default (ID unknown) · Reported model · ${escape(receipt?.model ?? 'unknown')}<br>
+    Tokens in/out · ${usage ? usage.input + '/' + usage.output : 'unknown'} · Cost, queue, runtime and fallback · unknown</p>` : ''
+  const now = Date.now()
+  const waits = [
+    ['Operator handoff', pinned, claimed],
+    ['Decision from handoff claim', claimed, decided],
+    ['Operator dispatch', decided, dispatch],
+    ['Claim to observed result', dispatch, completed],
+    ['Reviewer verification', completed, verified],
+  ].filter(([, from]) => from).map(([label, from, to]) =>
+    label + ' · ' + elapsed(from.at, to ? to.at : now) + (to ? '' : ' so far')).join('<br>')
+  const controls = matches && result.draft.trim() && !verified && !operator ?
+    `<h3>Does this draft match the issue and selected scope?</h3>
+     <p>Record one final verdict. Rework requires a new run.</p>
+     <form method="post" action="./accept-${receipt.revision}"><button>Accept draft</button></form>
+     <form method="post" action="./rework-${receipt.revision}"><button>Request rework</button></form>` : ''
+  return { verdict, controls, html: `<section aria-label="Delivery">
+    <small>Delivery · ${plan.version} · ${escape(provider)}</small>
+    <h2>Plan and progress</h2>
+    <div class="flow" aria-hidden="true">${graph}</div>
+    <details><summary>Steps, observed times and evidence</summary>
+      <p>Run ${escape(pinned.run)} · <a href="#issue">Pinned issue</a> · ${escape(evidence[0].id)} @ ${escape(evidence[0].revision)}</p>
+      <ol>${list}</ol><p>Decision reason · unknown · Estimates and human effort · unknown</p><h3>Elapsed between observations</h3><p>${waits}</p>${attempt}
+      ${receipt ? `<p>${matches ? '<a href="#draft">Draft evidence</a>' : 'Original draft unavailable'} · SHA-256 of JSON string · ${receipt.revision}</p>` : ''}
+    </details></section>` }
+}

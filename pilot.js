@@ -1,3 +1,4 @@
+import { plan } from './delivery.js'
 import { reviewerNotification } from './reviewer-notification.js'
 import { issueIntake } from './issue-intake.js'
 import { notificationProvider, validMember, validOperator, validOrigin, validWorkspace } from './pilot-config.js'
@@ -82,19 +83,22 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
     checkWorkspace, notify, channel, user, dir, url: origin + path,
   })
   // Preserve the original Slack binding byte for byte, including on explicit slack.
+  const fresh = !readdirSync(dir).length
+  const delivery = daily && (fresh || JSON.parse(readFileSync(binding, 'utf8')).delivery !== undefined)
   const config = JSON.stringify({ origin, team, channel, user, operator, client_id, input,
-    notification: provider === 'slack' ? undefined : provider })
-  if (!readdirSync(dir).length) writeFileSync(binding, config, { flag: 'wx', mode: 0o600 })
+    notification: provider === 'slack' ? undefined : provider, delivery: delivery ? plan.version : undefined })
+  if (fresh) writeFileSync(binding, config, { flag: 'wx', mode: 0o600 })
   if (readFileSync(binding, 'utf8') !== config) throw Error('Pilot configuration changed')
   const gate = new DecisionGate(join(dir, 'decision.sqlite'))
   const { runId, reviewer, options, version, decisionId, revision } = request
+  let actions
   try {
     gate.pause(request)
+    if (daily) actions = dailyActions(dir, input, gate, adapters.runner, delivery, fresh, provider)
   } catch (error) {
     gate.close()
     throw error
   }
-  const actions = daily && dailyActions(dir, input, gate, adapters.runner)
   const server = createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.setHeader('Referrer-Policy', req.url === path ? 'same-origin' : 'no-referrer')

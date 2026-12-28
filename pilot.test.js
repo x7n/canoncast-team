@@ -1,3 +1,5 @@
+import { DatabaseSync } from 'node:sqlite'
+import { elapsed } from './browser/delivery.js'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -333,7 +335,13 @@ test('ambiguous Slack and Codex attempts survive restart and reconcile late even
   writeFileSync(file, '{"type":"thread.started","thread_id":"late"}\n' +
     '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Late draft"}}\n' +
     '{"type":"turn.completed"}\n')
-  assert.match((await reviewer()).body, /Late draft/)
+  const page = (await reviewer()).body
+  assert.match(page, /Late draft/)
+  assert.match(page, /runner · uncertain[\s\S]*runner · completed/)
+  assert.match(page, /Reported model · unknown/)
+  assert.equal((await reviewer(page.match(/rework-[a-f0-9]{64}/)[0])).status, 303)
+  assert.match((await operator()).body, /Rework requested/)
+  assert.equal((await operator('start')).status, 409)
   assert.deepEqual(messages, [])
 })
 
@@ -459,4 +467,62 @@ test('reject unknown notification settings and preview outside Daily Work before
   for (const value of ['', 'local', 'Preview'])
     await assert.rejects(pilot({ ...env, PILOT_NOTIFICATION_PROVIDER: value }, undefined, null,
       'offerbound-27'), /Unknown notification provider/)
+})
+
+test('no-send rehearsal records one mock attempt and reviewer verdict across restart', async t => {
+  const source = { ...data, html_url: 'fixture://sample/widgets/issues/42' }
+  let calls = 0
+  let file
+  function runner(job, cwd, fd) {
+    calls++
+    file = join(cwd, 'events.jsonl')
+    writeSync(fd, '{"type":"thread.started","thread_id":"private-thread"}\n' +
+      '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"<three risks>"}}\n' +
+      '{"type":"turn.completed","model":"sample-model","usage":{"input_tokens":12,"output_tokens":5,"other":"hidden"}}\n')
+  }
+  const open = dir => dailySetup(t, runner, dir, source, 'fixture', 'preview')
+  const first = await open()
+  assert.doesNotMatch((await first.reviewer()).body, /Delivery|issue-draft/)
+  assert.match((await first.operator()).body, /issue-draft\/v1/)
+  await first.operator('notify')
+  await first.reviewer('risks')
+  assert.equal((await first.reviewer('risks')).status, 409)
+  await first.operator('start')
+  const page = (await first.reviewer()).body
+  assert.match(page, /<ol>.*Define[\s\S]*Verify/)
+  assert.match(page, /sample-model[\s\S]*12\/5/)
+  assert.doesNotMatch(page, /brief:|private-thread|other.*hidden|<three risks>/)
+  const action = page.match(/accept-[a-f0-9]{64}/)[0]
+  assert.equal((await first.operator(action)).status, 403)
+  assert.equal((await first.reviewer(action, 'https://wrong.example')).status, 403)
+  assert.equal((await first.reviewer('accept-' + '0'.repeat(64))).status, 409)
+  assert.equal((await first.reviewer(action)).status, 303)
+  first.server.close()
+  const next = await open(first.dir)
+  assert.equal((await next.reviewer(action.replace('accept', 'rework'))).status, 409)
+  assert.equal((await next.operator('start')).status, 409)
+  const result = (await next.operator()).body
+  assert.match(result, /Draft accepted/)
+  assert.match(result, /Decision from handoff claim · [\d.]+ s/)
+  assert.deepEqual([...first.messages, ...next.messages], [])
+  assert.equal(calls, 1)
+  const db = new DatabaseSync(join(first.dir, 'decision.sqlite'), { readOnly: true })
+  try {
+    const rows = db.prepare('SELECT * FROM delivery_events ORDER BY rowid').all()
+    assert.deepEqual(rows.map(row => row.kind), ['pinned', 'claimed', 'confirmed', 'decided', 'dispatch', 'thread', 'completed', 'verified'])
+    assert.equal(rows.at(-1).attempt, rows[4].attempt)
+    assert.doesNotMatch(JSON.stringify(rows), /hidden|private-thread|three risks/)
+    t.diagnostic(rows.map(row => row.kind + ' +' + (row.at - rows[0].at) + 'ms').join(', '))
+  } finally { db.close() }
+  writeFileSync(file, readFileSync(file, 'utf8').replace('three risks', 'different'))
+  const changed = (await next.reviewer()).body
+  assert.match(changed, /Original draft unavailable/)
+  assert.doesNotMatch(changed, /Draft accepted|Accept draft/)
+})
+
+test('unavailable and reversed times remain unknown', () => {
+  assert.equal(elapsed(null, 200), 'unknown')
+  assert.equal(elapsed(0, undefined), 'unknown')
+  assert.equal(elapsed(10, 9), 'unknown')
+  assert.equal(elapsed(100, 100), '0 s')
 })

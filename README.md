@@ -188,3 +188,33 @@ npm run participant -- --github-mock "$(mktemp -d)/run"
    Never recreate a run to retry an uncertain launch. Inspect the original
    local records and reconcile with the runner first, including after
    process interruption. Stop the server only after dispatch settles.
+
+### Delivery in Daily Work
+
+Fresh Slack-authenticated Daily Work runs pin the predefined `issue-draft/v1` plan.
+The graph and ordered list show the same dependencies, observations and waits.
+Open **Steps, observed times and evidence** to inspect the pinned issue, reviewer
+selection, one dispatch and draft revision. Only the reviewer can accept that
+exact draft or request rework. Acceptance covers the requested draft alone.
+Keep the original directory intact. Rework needs a separately authorized fresh
+run. Never retry an uncertain claim. Reconcile it using the original runner and
+event file. Existing pre-plan directories retain their old behavior.
+
+The private SQLite ledger stores role names (mapped in the original pilot
+binding), safe metadata and references. Keep it together with pilot.json and
+the job directory. The first observed completion may follow a restart. Handoff
+claim to decision includes delivery time. Dispatch to observed result includes
+any queue and observation delay. Neither interval measures active effort.
+The runner selects its default model. Only explicit final event model and
+token counts are shown when available. Missing telemetry stays unknown.
+
+For a no-send rehearsal with the pinned core built and CORE_DIR set, run
+`node --test --test-name-pattern='no-send rehearsal' pilot.test.js`.
+It uses fixture intake, fake Slack identity, local preview and a mock runner,
+then prints observed event offsets. In one local fixture trace, handoff was
+claimed at +23 ms, confirmed at +34 ms and decided at +35 ms. Thus 11 of
+the 12 ms before the decision elapsed before preview confirmation. This
+illustrates how to locate a wait in a test, without attributing it to a person.
+Preview alone does **not** disable live dispatch or Slack identity checks.
+Real M1 acceptance still needs an authorized internal delivery and a teammate
+who can explain a measured delay or rework from that record.

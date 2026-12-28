@@ -21,7 +21,13 @@ function reconcile(file, job) {
   const receipt = { ...job, thread: first.thread_id }
   const message = events.findLast(e => e?.type === 'item.completed' && e.item?.type === 'agent_message' && e.item.phase === 'final_answer')
   if (events.at(-1)?.type === 'turn.completed' && typeof message?.item.text === 'string') {
-    return { ...receipt, status: 'completed', draft: message.item.text }
+    const result = { ...receipt, status: 'completed', draft: message.item.text }
+    const { model, usage } = events.at(-1)
+    if (typeof model === 'string' && /^[a-zA-Z0-9._-]{1,80}$/.test(model)) result.model = model
+    if (Number.isSafeInteger(usage?.input_tokens) && Number.isSafeInteger(usage.output_tokens) &&
+        usage.input_tokens >= 0 && usage.output_tokens >= 0)
+      result.usage = { input: usage.input_tokens, output: usage.output_tokens }
+    return result
   }
   return { ...receipt, status: 'started' }
 }
@@ -103,17 +109,20 @@ export function initializeJobs(db) {
 }
 
 // Trusted callers supply a resolved gate view and an explicit runner.
-export async function dispatchResolved(dir, view, run, prompt) {
+export async function dispatchResolved(dir, view, run, prompt, onClaim) {
   const job = briefJob(view)
   const { id, option } = job
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   let claimed
   try {
     initializeJobs(db)
+    db.exec('BEGIN IMMEDIATE')
     claimed = db.prepare('INSERT INTO brief_jobs VALUES (?, ?) ON CONFLICT(id) DO NOTHING')
       .run(id, option).changes
     if (db.prepare('SELECT scope FROM brief_jobs WHERE id=?').get(id).scope !== option)
       throw Error('Conflicting job')
+    if (claimed) onClaim?.(db, job)
+    db.exec('COMMIT')
   } finally {
     db.close()
   }

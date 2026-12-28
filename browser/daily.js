@@ -1,3 +1,5 @@
+import { initializeDelivery, history, observe, claimAttempt, verify } from '../delivery.js'
+import { deliveryView } from './delivery.js'
 import { teamDecision } from '../team-issue.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -38,7 +40,7 @@ export async function dailyInput(dir, read, source) {
   return input
 }
 
-export function dailyActions(dir, input, gate, runner) {
+export function dailyActions(dir, input, gate, runner, delivery, fresh, provider) {
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS notifications(run TEXT PRIMARY KEY, sent INTEGER NOT NULL) STRICT`)
@@ -48,9 +50,17 @@ export function dailyActions(dir, input, gate, runner) {
   const live = runner === undefined || runner === runLayout
   initializeJobs(db)
   db.prepare('INSERT OR IGNORE INTO notifications VALUES (?, -1)').run(runId)
+  try {
+    if (delivery && fresh) initializeDelivery(db, input.request, provider)
+    if (delivery) history(db, runId)
+  } catch (error) {
+    db.close()
+    throw error
+  }
   let running = false
+  let closed = false
   return {
-    close: () => db.close(),
+    close() { closed = true; if (!running) db.close() },
     async handle({ operator, get, action, view, send, redirect, path, notification, active }) {
       const record = db.prepare('SELECT sent FROM notifications WHERE run=?').get(runId)
       if (!record) return send(503)
@@ -58,11 +68,12 @@ export function dailyActions(dir, input, gate, runner) {
       if (!operator && !notice) return send(403)
       const choice = view.resolution?.option
       const job = choice && briefStatus(dir, view)
+      if (delivery) observe(db, runId, job, running)
       if (get) {
         if (action) return send(404)
         const result = running && job?.status !== 'completed' ? { ...job, status: 'running' } : job
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
-          result, live, notification, team), { 'Content-Type': 'text/html; charset=utf-8' })
+          result, live, notification, team, delivery && deliveryView(history(db, runId), result, operator)), { 'Content-Type': 'text/html; charset=utf-8' })
       }
       if (operator && action === 'notify') {
         if (notice) return send(409)
@@ -84,9 +95,17 @@ export function dailyActions(dir, input, gate, runner) {
       } else if (operator && action === 'start') {
         if (!notice || job?.status !== 'pending dispatch' || running) return send(409)
         running = true
-        void dispatchResolved(dir, view, run).catch(() => {
+        const claim = delivery ? (conn, job) => claimAttempt(conn, runId, job, live) : undefined
+        void dispatchResolved(dir, view, run, undefined, claim).then(receipt => {
+          if (delivery) observe(db, runId, receipt)
+        }).catch(() => {
           console.error('Check the original dispatch claim.')
-        }).finally(() => { running = false })
+        }).finally(() => {
+          running = false
+          if (closed) db.close()
+        })
+      } else if (delivery && !operator && /^(accept|rework)-[a-f0-9]{64}$/.test(action)) {
+        if (!verify(db, runId, job, action)) return send(409)
       } else return send(403)
       redirect(path)
     },
