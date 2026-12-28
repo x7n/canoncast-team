@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, s
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { main, supported } from './setup.js'
+import { checkTrackedFiles, main, supported } from './setup.js'
 
 test('Node engine ranges', () => {
   for (const version of ['20.18', '22.16', '23.9']) assert.equal(supported(version), false)
@@ -131,4 +131,31 @@ echo '${output}'`)
   await assert.rejects(main('setup', home))
   await assert.rejects(main('preflight', home))
   assert.ok(!lines.join('\n').includes('private-marker'))
+})
+
+test('core checkout requires both a clean index and a clean working tree', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'core-index-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const git = (...args) => execFileSync('git', args, {
+    cwd: dir, env: { HOME: dir, PATH: process.env.PATH }, encoding: 'utf8',
+  })
+  git('init', '-q')
+  const file = join(dir, 'tracked')
+  writeFileSync(file, 'original')
+  git('add', 'tracked')
+  git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'initial')
+  assert.doesNotThrow(() => checkTrackedFiles(dir))
+
+  writeFileSync(file, 'edit')
+  assert.throws(() => checkTrackedFiles(dir))
+  git('add', 'tracked')
+  assert.throws(() => checkTrackedFiles(dir))
+
+  // The working copy cancels the staged edit in a combined diff against HEAD.
+  git('restore', '--source=HEAD', '--worktree', 'tracked')
+  assert.equal(git('diff', '--name-only', 'HEAD'), '')
+  assert.equal(git('diff', '--cached', '--name-only'), 'tracked\n')
+  assert.throws(() => checkTrackedFiles(dir))
+  git('restore', '--staged', 'tracked')
+  assert.doesNotThrow(() => checkTrackedFiles(dir))
 })

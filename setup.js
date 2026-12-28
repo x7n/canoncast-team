@@ -50,6 +50,13 @@ function command(program, args, cwd) {
   }).trim()
 }
 
+export function checkTrackedFiles(core) {
+  // --quiet exits nonzero for changes, so command throws on a dirty checkout or Git error.
+  const diff = ['diff', '--quiet', '--no-ext-diff', '--no-textconv']
+  command('git', [...diff, '--cached', 'HEAD', '--'], core)
+  command('git', [...diff, '--'], core)
+}
+
 export function supported(version) {
   const [major, minor] = version.split('.').map(Number)
   return major === 22 && minor >= 17 || major >= 24
@@ -93,8 +100,8 @@ export async function main(action, home = homedir(), read = githubRead) {
     if (!isAbsolute(directory)) return false
     const core = resolve(directory)
     if (command('git', ['rev-parse', '--show-prefix'], core) ||
-        command('git', ['rev-parse', 'HEAD'], core) !== pin ||
-        command('git', ['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD'], core)) return false
+        command('git', ['rev-parse', 'HEAD'], core) !== pin) return false
+    checkTrackedFiles(core)
     return ['dist/src/decision.js', 'fixtures/waiting-run.json'].every(name => {
       const path = join(core, name)
       accessSync(path, constants.R_OK)
