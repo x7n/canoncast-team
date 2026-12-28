@@ -506,6 +506,8 @@ test('no-send rehearsal records one mock attempt and reviewer verdict across res
   const unavailable = (await first.reviewer()).body
   assert.match(unavailable, /Reviewer verification · unavailable/)
   assert.doesNotMatch(unavailable, /Accept draft/)
+  writeFileSync(file, '')
+  assert.match((await first.reviewer()).body, /Draft evidence unavailable/)
   writeFileSync(file, original)
   const action = page.match(/accept-[a-f0-9]{64}/)[0]
   assert.equal((await first.operator(action)).status, 403)

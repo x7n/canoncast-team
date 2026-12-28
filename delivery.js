@@ -58,13 +58,15 @@ export function draftRevision(draft) {
 export function observe(db, runId, receipt, running = false) {
   if (!receipt?.id) return
   const record = db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,attempt,detail)
-    VALUES(?,'job',?,'runner',?,?) ON CONFLICT(run,kind) DO NOTHING`)
-  if (receipt.thread) record.run(runId, 'thread', receipt.id, null)
+    SELECT ?, 'job', ?, 'runner', ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM delivery_events WHERE run=? AND kind='completed')
+    ON CONFLICT(run,kind) DO NOTHING`)
+  if (receipt.thread) record.run(runId, 'thread', receipt.id, null, runId)
   if (receipt.status === 'completed') {
     record.run(runId, 'completed', receipt.id, JSON.stringify({
       revision: draftRevision(receipt.draft), model: receipt.model, usage: receipt.usage,
-    }))
-  } else if (!running) record.run(runId, 'uncertain', receipt.id, null)
+    }), runId)
+  } else if (!running) record.run(runId, 'uncertain', receipt.id, null, runId)
 }
 
 export function verify(db, runId, job, action) {

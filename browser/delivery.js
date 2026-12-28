@@ -20,7 +20,7 @@ export function deliveryView(events, result, operator) {
     choice: decided ? escape(decided.detail) : claimed ? 'Waiting for reviewer' : 'Waiting for handoff',
     job: completed ? matches ? 'Completed' : 'Check evidence' : dispatch ?
       result?.status === 'running' ? 'Running' : 'Reconcile launch' : decided ? 'Waiting for operator' : 'Waiting for decision',
-    verdict: verdict ?? (verified ? 'Check evidence' : matches && result.draft.trim() ? 'Waiting for reviewer' : 'Waiting for draft'),
+    verdict: verdict ?? (verified ? 'Check evidence' : matches ? 'Waiting for reviewer' : 'Waiting for draft'),
   }
   const names = Object.fromEntries(plan.steps.map(([id,, name]) => [id, name]))
   const graph = plan.steps.map(([id,, name]) =>
@@ -51,7 +51,7 @@ export function deliveryView(events, result, operator) {
   const waits = intervals.filter(([, from]) => from).map(([label, from, to]) =>
     label + ' · ' + elapsed(from.at, to ? to.at : now) + (to ? '' : ' so far'))
   if (completed && !verified && !matches) waits.push('Reviewer verification · unavailable (check evidence)')
-  const controls = matches && result.draft.trim() && !verified && !operator ?
+  const controls = matches && !verified && !operator ?
     `<h3>Does this draft match the issue and selected scope?</h3>
      <p>Record one final verdict. Rework requires a new run.</p>
      <form method="post" action="./accept-${receipt.revision}"><button>Accept draft</button></form>
