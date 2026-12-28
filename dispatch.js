@@ -1,3 +1,4 @@
+import { promptFor } from './layout.js'
 import { pilotInput, restorePrompt } from './restore.js'
 import { spawn } from 'node:child_process'
 import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs'
@@ -124,4 +125,9 @@ export async function dispatchResolved(dir, view, run, prompt) {
     }
   }
   return reconcile(file, job)
+}
+
+// Never accept caller-supplied prompt text on the browser path.
+export function runLayout(job, cwd, fd) {
+  return launch(job, cwd, fd, promptFor(job.option))
 }

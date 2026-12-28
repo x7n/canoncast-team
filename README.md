@@ -142,3 +142,46 @@ Ctrl+C removes the demo directory on normal exit. Restarting invalidates URLs.
    Reconciliation guidance is illustrative. No real runner logs exist.
 
 Run `npm test` for local integration checks. CI only checks syntax and card tests.
+
+## Span · Private participant handoff
+
+This separate path uses one read-only GitHub CLI GET for the fixed
+Offerbound #27 issue at startup. It rejects changed title/body content,
+other URLs and pull requests. Only the canonical URL, number, update time,
+title and body enter the private snapshot. No comments, linked issues,
+repository checkout, browser text or Slack integration. The decision and
+two mobile hierarchies are fixed in this mode. The default browser demo
+above stays entirely offline.
+
+Use the same trusted Node and CORE_DIR setup, a trusted GitHub CLI signed
+in with read access, and a private terminal on a trusted single machine.
+For a disposable real-read verification with fake events and a mock
+notification, run `SPAN_READ_27=yes node --test browser/handoff.test.js`.
+For an interactive rehearsal run
+
+```sh
+npm run participant -- --github-mock "$(mktemp -d)/run"
+```
+
+1. Keep both printed bearer links private. Use isolated browser profiles
+   on this machine. Anyone holding a link has that role. No identity check,
+   tunneling or remote delivery is provided. Do not share the terminal,
+   browser history or operator link with the participant.
+2. In the operator profile inspect the pinned context and record the mock
+   notification. Nothing is sent. Open only the reviewer link in the other
+   profile and choose once. Refresh the operator view to preview the brief.
+3. Start the mock job once and refresh both profiles after a few seconds.
+   The reviewer sees the saved choice and escaped final draft or status.
+   Treat all output as untrusted. Close private sessions and stop with
+   Ctrl+C to revoke links. The new directory retains the private snapshot,
+   decision, claim and any runner events. Protect and remove disposable
+   data after inspection. No restart, replay or resume is supported.
+4. Only for a separately authorized live trial, use
+   `--github-live-codex` in place of `--github-mock` with an unused private
+   directory and a trusted signed-in Codex CLI. The operator's live Start
+   action sends the reviewed title/body and fixed layout instructions to
+   OpenAI through the existing read-only adapter. Charges may apply.
+   One claim is permitted per run. A new directory is a separate run.
+   Never recreate a run to retry an uncertain launch. Inspect the original
+   local records and reconcile with the runner first, including after
+   process interruption. Stop the server only after dispatch settles.

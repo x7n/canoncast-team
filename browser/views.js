@@ -1,10 +1,11 @@
-export const issue = 'https://github.com/x7n/offerbound/issues/27'
+import { issue } from '../layout.js'
+export { issue }
 export const reviewers = ['Maya', 'Theo']
 export const options = ['application', 'interview']
-const names = { application: 'Application first', interview: 'Interview first' }
+export const names = { application: 'Application first', interview: 'Interview first' }
 const defaults = { application: 'Lead with company, role and application status.', interview: 'Lead with interview state and date.' }
 
-function escape(text) {
+export function escape(text) {
   return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
 }
 
@@ -24,7 +25,7 @@ const evidence = `<article><small>Offerbound #27 · Pinned snapshot v1</small>
   Compact rows need company, role, application status and a separate interview state and date.
   Filter by interview state, link to existing details and preserve schedules and evidence through rescheduling and completion.</article>`
 
-function row(option) {
+export function row(option) {
   const lines = ['<b>Northstar · Designer</b> <em>Applied</em>', '<span>Interview · Scheduled · Jun 12</span>']
   return `<div class="row">${(option === 'application' ? lines : lines.reverse()).map(line => '<div>' + line + '</div>').join('')}</div>`
 }
