@@ -21,7 +21,25 @@ Expect no failures and one skipped live read. Tests use disposable state,
 synthetic Slack identities, mock issue data and simulated runner events.
 Stop here for rehearsal.
 
-## Preflight for an authorized live run
+## Private setup and preflight
+
+From `team` on macOS or Linux with the prerequisites above, run once:
+
+```sh
+npm run setup
+```
+
+This creates `~/.canoncast-team/config.json` (600) and an empty
+`~/.canoncast-team/data` (700) under a private directory. Repeating setup
+preserves existing configuration and state. Never use setup to repair missing
+files from a previous trial. Use a dedicated account with a private local
+home outside all repositories, without cloud sync. Keep the default umask
+or use 077. Setup installs nothing. Windows permissions are unsupported.
+
+Edit the JSON privately, preserving all keys. Set CORE_DIR to the absolute
+path of the trusted built Git checkout. Never put secrets in command arguments,
+logs or version control. The JSON supplies the pilot settings directly.
+
 
 - Choose a team-owned GitHub.com issue, with a title (≤256 characters) and
   nonempty body (≤8,000 characters). Review both for sensitive content and
@@ -33,20 +51,34 @@ Stop here for rehearsal.
   channel, invited bot and two consenting members. Verify channel membership
   manually. Set `SLACK_OPERATOR_ID` distinct from `SLACK_REVIEWER_ID`.
 - Set `PILOT_ISSUE_URL` to the exact canonical
-  `https://github.com/OWNER/REPO/issues/NUMBER` in the private environment.
+  `https://github.com/OWNER/REPO/issues/NUMBER` in the JSON.
   Confirm the [Codex CLI and login](README.md#shared-cli-prerequisites), budget,
   proxy access and trusted storage. Never log URLs, secrets or trial files.
 
+Run `npm run preflight` for offline checks. Fix every FAIL and repeat.
+A zero exit only covers the reported checks. Git HEAD and tracked changes
+plus readable build files cannot establish build provenance. Access checks
+do not write a probe file or establish disk capacity. Codex help only
+checks advertised flags. Verify all SKIP items manually.
+
+Only with permission, run `npm run preflight:github` to check issue access.
+This also makes one authenticated GET to api.github.com using the same
+GitHub CLI credential and issue validation as startup. No issue is saved
+or displayed. Neither preflight starts a server, contacts Slack or runs
+a draft. Trust your local Git, gh and Codex executables.
+
 ## First run
 
-From `team`, with a new path outside all checkouts on persistent local disk:
+Check that data is empty for a **new** trial. Use a separate private OS
+account for each new trial with this setup. Only when authorized for live
+use, run from `team`:
 
 ```sh
 umask 077
-trial="$HOME/team-alpha-01"
-mkdir "$trial" && npm run pilot -- "$trial" team-issue
+npm run alpha
 ```
 
+This runs local checks and always selects `team-issue`.
 Startup reads and pins the issue once. Never omit the selector. The legacy
 default can post on startup. Keep the terminal private.
 
@@ -65,7 +97,7 @@ default can post on startup. Keep the terminal private.
 
 ## Recovery
 
-Restart with `npm run pilot -- "$trial" team-issue` using the original path,
+Restart with `npm run alpha` using the original account, path,
 code and environment. Sign in again. The URL and snapshot persist. A restart
 does not send or dispatch. If delivery is uncertain, inspect the channel.
 If launch is uncertain, refresh and reconcile the job ID with the original

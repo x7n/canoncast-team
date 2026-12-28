@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import test from 'node:test'
+import { main, supported } from './setup.js'
+
+test('Node engine ranges', () => {
+  for (const version of ['20.18', '22.16', '23.9']) assert.equal(supported(version), false)
+  for (const version of ['22.17', '24.0', '25.1']) assert.equal(supported(version), true)
+})
+
+test('disposable setup, local probes and authorized mock read', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'alpha-'))
+  const root = join(home, '.canoncast-team')
+  const file = join(root, 'config.json')
+  const data = join(root, 'data')
+  const path = process.env.PATH
+  t.after(() => {
+    process.env.PATH = path
+    rmSync(home, { recursive: true, force: true })
+  })
+  const lines = []
+  for (const method of ['log', 'error']) t.mock.method(console, method, (...args) => lines.push(args.join(' ')))
+  await assert.rejects(main('preflight', home))
+  assert.deepEqual(readdirSync(home), [])
+  assert.ok(await main('setup', home))
+  for (const dir of [root, data]) assert.equal(statSync(dir).mode & 0o777, 0o700)
+  assert.equal(statSync(file).mode & 0o777, 0o600)
+  const config = JSON.parse(readFileSync(file))
+  assert.ok(Object.values(config).every(value => value === ''))
+  process.env.PATH = home
+  assert.equal(await main('preflight', home), false)
+  const core = join(home, 'core')
+  for (const name of ['dist/src', 'fixtures']) mkdirSync(join(core, name), { recursive: true })
+  for (const name of ['dist/src/decision.js', 'fixtures/waiting-run.json']) writeFileSync(join(core, name), 'mock')
+  const mock = (name, body) => writeFileSync(join(home, name), '#!/bin/sh\n' + body, { mode: 0o700 })
+  mock('git', 'case "$2" in HEAD) echo 7006df2f3492a05000ce001edde40b1e284558fa;; esac')
+  mock('codex', `[ "$*" = 'exec --help' ] || exit 1
+echo '--json --ephemeral --ignore-user-config --skip-git-repo-check --no-subagents --sandbox read-only --disable --config'`)
+  const url = 'https://github.com/example/private-marker/issues/1'
+  Object.assign(config, { CORE_DIR: core, PILOT_ORIGIN: 'https://example.test', PILOT_ISSUE_URL: url,
+    SLACK_TEAM_ID: 'T1', SLACK_CHANNEL_ID: 'C2', SLACK_OPERATOR_ID: 'U1', SLACK_REVIEWER_ID: 'U2',
+    SLACK_CLIENT_ID: '123', SLACK_CLIENT_SECRET: 'private-marker', SLACK_BOT_TOKEN: 'xoxb-private-marker' })
+  const save = () => writeFileSync(file, JSON.stringify(config))
+  save()
+  writeFileSync(join(data, 'state'), 'unchanged')
+  assert.ok(await main('setup', home))
+  assert.deepEqual(JSON.parse(readFileSync(file)), config)
+  let reads = 0
+  const read = async html_url => {
+    reads++
+    return { html_url, number: 1, title: 'private-marker', body: 'example', updated_at: '2026-01-01T00:00:00Z' }
+  }
+  assert.ok(await main('preflight', home, read))
+  assert.equal(reads, 0)
+  assert.ok(await main('github', home, read))
+  assert.equal(reads, 1)
+  assert.equal(await main('github', home, () => { throw Error('private-marker') }), false)
+  for (const [key, value] of Object.entries({ SLACK_OPERATOR_ID: 'U2', PILOT_ORIGIN: 'http://example.test',
+    SLACK_TEAM_ID: 'U1', PILOT_ISSUE_URL: 'https://evil.example' })) {
+    writeFileSync(file, JSON.stringify({ ...config, [key]: value }))
+    assert.equal(await main('github', home, read), false)
+  }
+  assert.equal(reads, 4)
+  save()
+  mock('git', 'echo wrong-revision')
+  assert.equal(await main('preflight', home), false)
+  assert.deepEqual(readdirSync(data), ['state'])
+  assert.equal(readFileSync(join(data, 'state'), 'utf8'), 'unchanged')
+  chmodSync(file, 0o644)
+  await assert.rejects(main('setup', home))
+  await assert.rejects(main('preflight', home))
+  rmSync(file)
+  symlinkSync(join(data, 'state'), file)
+  await assert.rejects(main('setup', home))
+  assert.ok(!lines.join('\n').includes('private-marker'))
+})
