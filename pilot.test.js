@@ -34,6 +34,7 @@ async function setup(t, existing, name, adapters) {
     switch (url) {
       case 'https://slack.com/api/auth.test':
         mock.checked = true
+        mock.onCheck?.()
         return ok({ team_id: mock[team] })
       case 'https://slack.com/api/chat.postMessage':
         assert.equal(headers.Authorization, 'Bearer xoxb-test')
@@ -259,6 +260,20 @@ async function dailySetup(t, runner, dir, data, provider, notification) {
   }
   return { operator: await login('UOP'), reviewer: await login('UTEST'), messages, mock, path, dir: root, server }
 }
+
+test('expiry during Slack workspace check returns 503 without claiming the notification', async t => {
+  const { operator, messages, mock } = await dailySetup(t, () => {})
+  const now = Date.now()
+  mock.onCheck = () => t.mock.method(Date, 'now', () => now + 601_000)
+  const response = await operator('notify')
+  assert.equal(response.status, 503)
+  assert.equal(response.body, 'Review unavailable')
+  assert.deepEqual(messages, [])
+  t.mock.restoreAll()
+  delete mock.onCheck
+  assert.equal((await operator('notify')).status, 303)
+  assert.equal(messages.length, 1)
+})
 
 test('Daily Work pins separate Slack actors and sends and launches only on explicit operator actions', async t => {
   let jobs = 0

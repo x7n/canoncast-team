@@ -79,7 +79,7 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   // Only initialize an empty directory. Pin the Slack mapping across restarts.
   const binding = join(dir, 'pilot.json')
   const notification = daily && reviewerNotification(provider, {
-    api, team, bot, channel, user, dir, url: origin + path,
+    checkWorkspace, notify, channel, user, dir, url: origin + path,
   })
   // Preserve the original Slack binding byte for byte, including on explicit slack.
   const config = JSON.stringify({ origin, team, channel, user, operator, client_id, input,
@@ -182,15 +182,19 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
     gate.close()
   })
 
+  async function checkWorkspace() {
+    if ((await api('auth.test', bot)).team_id !== team) throw new Error('Wrong workspace')
+  }
+
   async function notify(status) {
     await api('chat.postMessage', bot, {
       channel, unfurl_links: 'false', unfurl_media: 'false',
       text: !status ? 'Run resumed.' : status + ' <' + origin + path + '|Review in Daily Work>',
     })
   }
-  if (daily) return { server, dailyURL: origin + path }
+  if (daily) return { server, provider, dailyURL: origin + path }
   return { server, async announce() {
-    if ((await api('auth.test', bot)).team_id !== team) throw new Error('Wrong workspace')
+    await checkWorkspace()
     await notify(gate.view(runId, reviewer).status === 'waiting' ? 'Decision waiting.' : 'Run resumed.')
   } }
 }

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 
 // check() must be safe to repeat. deliver() runs only after the durable
 // claim and must throw on any uncertain outcome. Never pass issue data.
-export function reviewerNotification(provider, { api, team, bot, channel, user, dir, url }) {
+export function reviewerNotification(provider, { checkWorkspace, notify, channel, user, dir, url }) {
   const summary = 'Decision waiting.'
   if (provider === 'preview') return {
     destination: 'Local preview · Reviewer ' + user,
@@ -22,14 +22,7 @@ export function reviewerNotification(provider, { api, team, bot, channel, user, 
     button: 'Send Slack notification',
     confirmed: 'Slack notification sent.',
     uncertain: 'Slack delivery uncertain. Check the private channel. Do not resend.',
-    async check() {
-      if ((await api('auth.test', bot)).team_id !== team) throw Error('Wrong workspace')
-    },
-    async deliver() {
-      await api('chat.postMessage', bot, {
-        channel, unfurl_links: 'false', unfurl_media: 'false',
-        text: summary + ' <' + url + '|Review in Daily Work>',
-      })
-    },
+    check: checkWorkspace,
+    deliver: () => notify(summary),
   }
 }

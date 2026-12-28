@@ -67,7 +67,7 @@ export function dailyActions(dir, input, gate, runner) {
       if (operator && action === 'notify') {
         if (notice) return send(409)
         await notification.check()
-        if (!active()) return send(403)
+        if (!active()) throw Error('Session unavailable')
         // Once a POST might have left this process, never retry automatically or manually.
         if (!db.prepare('UPDATE notifications SET sent=0 WHERE run=? AND sent=-1').run(runId).changes)
           return send(409)
