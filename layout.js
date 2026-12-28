@@ -1,3 +1,4 @@
+import { issueEndpoint } from './team-issue.js'
 import { execFileSync } from 'node:child_process'
 export const issue = 'https://github.com/x7n/offerbound/issues/27'
 
@@ -36,16 +37,21 @@ export async function readIssue(url, token) {
 }
 
 export async function intake() {
+  return pin(await githubRead(issue))
+}
+
+export async function githubRead(url) {
+  const endpoint = issueEndpoint(url)
   let data
   try {
     const token = execFileSync('gh', ['auth', 'token', '--hostname', 'github.com'],
       { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     if (!token) throw Error()
-    data = await readIssue('https://api.github.com/repos/x7n/offerbound/issues/27', token)
+    data = await readIssue(endpoint, token)
   } catch {
-    throw Error('Could not read Offerbound #27. Check GitHub CLI access.')
+    throw Error('Could not read issue. Check GitHub CLI access.')
   }
-  return pin(data)
+  return data
 }
 
 export function promptFor(option) {

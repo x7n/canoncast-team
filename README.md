@@ -1,5 +1,7 @@
 # canoncast-team
 Canon Cast team workspace and cross-team coordination
+[Outside-team alpha setup and recovery](ALPHA.md) uses your own GitHub issue.
+
 
 
 For the private Slack-to-Codex alpha, see [Daily Work for Offerbound #27](SLACK.md#daily-work-for-offerbound-27) and [mock rehearsal](SLACK.md#fresh-rehearsal-without-credentials).

@@ -1,3 +1,4 @@
+import { teamDecision, teamPrompt } from '../team-issue.js'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -11,27 +12,30 @@ import { simulate } from './simulate.js'
 export const question = 'What should lead each mobile row?'
 const reviewer = 'participant'
 
-export function render(role, snapshot, notified, choice, result, live, destination) {
+export function render(role, snapshot, notified, choice, result, live, destination, team = false) {
+  const heading = team ? escape(snapshot.html_url) : 'Offerbound #27'
+  const decisionSpec = team ? teamDecision : { question, options, names, row }
+  const { question: ask, options: choices, names: labels, row: preview } = decisionSpec
   const operator = role === 'operator'
   const button = (action, label) =>
     `<form method="post" action="./${action}"><button>${label}</button></form>`
-  const decision = choice ? `<article>Decision saved · ${names[choice]}${row(choice)}</article>` : ''
+  const decision = choice ? `<article>Decision saved · ${labels[choice]}${preview(choice)}</article>` : ''
   let panel
   if (!notified) {
-    panel = `<h2>Notification preview</h2><article>${destination ? escape(destination) + " · Decision waiting. Review in Daily Work (link only)" : "To participant"} · Offerbound #27
-      <h3>${question}</h3>Application first or interview first?</article>
+    panel = `<h2>Notification preview</h2><article>${destination ? escape(destination) + " · Decision waiting. Review in Daily Work (link only)" : "To participant"} · ${heading}
+      <h3>${ask}</h3>${choices.map(o => labels[o]).join(' or ')}?</article>
       ${button('notify', destination ? 'Send Slack notification' : 'Send mock notification')}`
   } else if (!choice) {
     const status = !destination ? 'Mock notification recorded.' : notified.sent ? 'Slack notification sent.'
       : 'Slack delivery uncertain. Check the private channel. Do not resend.'
     panel = operator ? `<h2>Waiting for reviewer</h2><p>${status} Refresh after the decision.</p>`
-      : `<h2>${question}</h2><p>Choose once. Only the operator can start the draft.</p>
-        <div class="choices">${options.map(o => `<article>${row(o)}${button(o, names[o])}</article>`).join('')}</div>`
+      : `<h2>${ask}</h2><p>Choose once. Only the operator can start the draft.</p>
+        <div class="choices">${choices.map(o => `<article>${preview(o)}${button(o, labels[o])}</article>`).join('')}</div>`
   } else if (result.status === 'pending dispatch') {
     panel = operator
       ? `<h2>Ready to start</h2>${decision}<h3>Brief preview</h3>
-        <p>${escape(promptFor(choice).split('\n')[0])}</p>
-        ${live ? '<p>This sends the pinned issue title, body and selected hierarchy to OpenAI. Charges may apply.</p>' : ''}
+        <p>${escape((team ? teamPrompt(choice, snapshot) : promptFor(choice)).split('\n')[0])}</p>
+        ${live ? '<p>This sends the pinned issue title, body and selected option to OpenAI. Charges may apply.</p>' : ''}
         ${button('start', live ? 'Start Codex · live' : 'Start Codex · mock')}`
       : `<h2>Waiting for operator</h2>${decision}<p>Refresh to check for a draft.</p>`
   } else if (result.status === 'completed') {
@@ -47,7 +51,7 @@ export function render(role, snapshot, notified, choice, result, live, destinati
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Span · ${role}</title><link rel="stylesheet" href="/style.css">
     <header><nav><b>◩ Span</b> Daily Work <small>${destination ? "Live" : "Mock"} Slack · ${live ? 'Live' : 'Mock'} Codex</small></nav></header>
-    <main><div class="line"><h1>Offerbound #27</h1><small>${role}</small></div>
+    <main><div class="line"><h1>${heading}</h1><small>${role}</small></div>
     <div class="grid"><section>${panel}
     ${operator && destination && result?.id && ['completed', 'running'].includes(result.status) ? `<p>Job <code>${escape(result.id)}</code></p>` : ''}
     ${destination ? '<a href="./">Refresh status</a>' : ''}</section><section>
