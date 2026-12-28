@@ -36,8 +36,9 @@ files from a previous trial. Use a dedicated account with a private local
 home outside all repositories, without cloud sync. Keep the default umask
 or use 077. Setup installs nothing. Windows permissions are unsupported.
 
-Edit the private, trusted `config.env` in Node env-file format. Use only the
-template keys, once each. Quote values containing spaces or `#`. Set `CORE_DIR`
+Edit the private, trusted `config.env` in Node env-file format. Use each
+template key once. The only optional extra key is `PILOT_ISSUE_PROVIDER`
+(see the provider rehearsal below). Quote values containing spaces or `#`. Set `CORE_DIR`
 to the absolute path of the trusted built Git checkout. Never put secrets in
 command arguments, logs or version control. Use a clean shell with the template
 variables unset, including `CORE_DIR` from rehearsal. Shell variables override
