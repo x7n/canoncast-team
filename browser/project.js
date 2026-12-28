@@ -13,7 +13,7 @@ const board = `query {
         timelineItems(first:100,itemTypes:[CROSS_REFERENCED_EVENT,CONNECTED_EVENT]) {
           pageInfo { hasNextPage } nodes {
             ... on CrossReferencedEvent { source { ...pr } }
-            ... on ConnectedEvent { subject { ...pr } }
+            ... on ConnectedEvent { connectedSource:source { ...pr } subject { ...pr } }
           }
         }
       } }
@@ -56,7 +56,7 @@ export async function snapshot(read = github) {
     }
     const links = new Set()
     for (const event of all(issue.timelineItems)) {
-      const pr = event.source ?? event.subject
+      const pr = [event.source, event.connectedSource, event.subject].find(key)
       if (!key(pr)) continue
       refs.set(key(pr), pr)
       links.add(key(pr))

@@ -65,3 +65,11 @@ test('GitHub adapter budgets for multi-byte labels beyond the process default', 
   })
   assert.equal(result.length, labels.length)
 })
+
+test('a connected PR can appear on either endpoint', async () => {
+  for (const endpoint of ['connectedSource', 'subject']) {
+    const issue = item('Todo')
+    issue.content.timelineItems = page({ connectedSource: {}, subject: {}, [endpoint]: ref(9) })
+    assert.match(overview(await fixture(page(issue))), /canoncast\/pull\/9/)
+  }
+})
