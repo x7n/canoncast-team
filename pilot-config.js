@@ -4,9 +4,16 @@ export function validOrigin(origin) {
 
 const botPrefix = 'xoxb-'
 
+export function notificationProvider({ PILOT_NOTIFICATION_PROVIDER: provider = 'slack' }) {
+  if (provider !== 'slack' && provider !== 'preview') throw Error('Unknown notification provider')
+  return provider
+}
+
 export function validWorkspace(env, strictToken = false) {
-  return /^T[A-Z0-9]+$/.test(env.SLACK_TEAM_ID) && /^[CG][A-Z0-9]+$/.test(env.SLACK_CHANNEL_ID) &&
-    env.SLACK_CLIENT_ID && env.SLACK_CLIENT_SECRET && env.SLACK_BOT_TOKEN?.startsWith(botPrefix) &&
+  if (!/^T[A-Z0-9]+$/.test(env.SLACK_TEAM_ID) || !env.SLACK_CLIENT_ID || !env.SLACK_CLIENT_SECRET)
+    return false
+  if (notificationProvider(env) === 'preview') return true
+  return /^[CG][A-Z0-9]+$/.test(env.SLACK_CHANNEL_ID) && env.SLACK_BOT_TOKEN?.startsWith(botPrefix) &&
     (!strictToken || /^\S+$/.test(env.SLACK_BOT_TOKEN.slice(botPrefix.length)))
 }
 
