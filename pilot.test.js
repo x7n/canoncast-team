@@ -376,7 +376,9 @@ for (const provider of [undefined, 'fixture']) {
       assert.equal((await first.reviewer(option)).status, 303)
       const prompt = teamPrompt(option, source)
       assert.deepEqual(JSON.parse(prompt.split('\n')[1]), { title: data.title, body: data.body })
-      assert.ok((await first.operator()).body.includes(prompt.split('\n')[0]))
+      const expectedDraft = option === 'risks' ? 'Three risks with mitigations' : 'Three acceptance criteria'
+      assert.ok(prompt.split('\n')[0].endsWith(expectedDraft + '.'))
+      assert.ok((await first.operator()).body.includes(expectedDraft + '.</p>'))
       assert.equal((await first.operator('start')).status, 303)
       first.server.close()
       await assert.rejects(pilot({ ...env, SLACK_OPERATOR_ID: 'UOP', PILOT_ISSUE_URL: issue },
