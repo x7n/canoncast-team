@@ -13,8 +13,6 @@
     "browser": "node browser/demo.js",
     "participant": "node browser/participant.js",
     "demo": "node demo.js",
-    "setup": "node setup.js setup",
-    "preflight": "node setup.js preflight",
-    "preflight:github": "node setup.js github"
+    "setup": "node setup.js setup"
   }
 }

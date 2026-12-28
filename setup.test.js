@@ -44,8 +44,19 @@ case "$*" in
   *) exit 1;;
 esac`)
   git('7006df2f3492a05000ce001edde40b1e284558fa')
-  mock('codex', `[ "$*" = 'exec --help' ] || exit 1
-echo '--json --ephemeral --ignore-user-config --skip-git-repo-check --no-subagents --sandbox read-only --disable --config'`)
+  const help = `Options:
+  -c, --config <key=value>
+      --disable <FEATURE>
+  -s, --sandbox <MODE>
+          [possible values: read-only, workspace-write, danger-full-access]
+      --json
+      --ephemeral
+      --ignore-user-config
+      --skip-git-repo-check
+      --no-subagents`
+  const codex = output => mock('codex', `[ "$*" = 'exec --help' ] || exit 1
+echo '${output}'`)
+  codex(help)
   const url = 'https://github.com/example/private-marker/issues/1'
   const settings = { CORE_DIR: core, PILOT_ORIGIN: 'https://example.test', PILOT_ISSUE_URL: url,
     SLACK_TEAM_ID: 'T1', SLACK_CHANNEL_ID: 'C2', SLACK_OPERATOR_ID: 'U1', SLACK_REVIEWER_ID: 'U2',
@@ -79,6 +90,19 @@ echo '--json --ephemeral --ignore-user-config --skip-git-repo-check --no-subagen
     assert.equal(await main('github', home, read), false)
   }
   assert.equal(reads, 4)
+  save()
+  for (const incompatible of [
+    help.replace('-c, ', ''),
+    help.replace('--json', '--json-output'),
+    help.replace('--disable', '--disable-feature'),
+    help.replace('read-only', 'read-only-extra'),
+    help.replace('read-only, ', '') + '\n  --other [possible values: read-only]',
+  ]) {
+    codex(incompatible)
+    assert.equal(await main('preflight', home), false)
+  }
+  codex(help.replace('-c, --config', '-c'))
+  assert.ok(await main('preflight', home))
   for (const token of ['xoxb-', 'xoxb-two words']) {
     save({ SLACK_BOT_TOKEN: token })
     assert.equal(await main('preflight', home), false)

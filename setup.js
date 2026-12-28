@@ -39,7 +39,7 @@ function prepare(root, file, data) {
   }
   privateEntry(file, false)
   ensureDirectory(data)
-  console.log('Edit ~/.canoncast-team/config.env privately, then run npm run preflight.')
+  console.log('Edit ~/.canoncast-team/config.env privately, then run node setup.js preflight.')
 }
 
 function command(program, args, cwd) {
@@ -116,8 +116,15 @@ export async function main(action, home = homedir(), read = githubRead) {
   console.log('SKIP TLS, private routing, Slack credentials and membership. Verify manually.')
   check('Codex flags', 'Install a compatible Codex CLI with the required exec flags (see README).', () => {
     const help = command('codex', ['exec', '--help'], root)
-    return ['--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
-      '--no-subagents', '--sandbox', 'read-only', '--disable', '--config'].every(flag => help.includes(flag))
+    const options = new Map()
+    for (const block of help.split(/\n(?=[ \t]*-)/)) {
+      const names = block.trimStart().match(/^(-[\w-]+(?:,[ \t]*-[\w-]+)*)(?=\s|$)/)
+      if (names) for (const name of names[1].split(/,\s*/)) options.set(name, block)
+    }
+    const values = options.get('--sandbox')?.match(/\[possible values:\s*([^\]]+)\]/)?.[1]
+    return values?.split(',').some(value => value.trim() === 'read-only') &&
+      ['--json', '--ephemeral', '--ignore-user-config', '--skip-git-repo-check',
+        '--no-subagents', '--disable', '-c'].every(flag => options.has(flag))
   })
   console.log('SKIP Codex login, feature support and execution. Confirm login and budget manually.')
   const url = config.PILOT_ISSUE_URL
@@ -127,7 +134,7 @@ export async function main(action, home = homedir(), read = githubRead) {
     try { issue = await read(url) } catch { /* redacted */ }
     check('GitHub issue read', 'Check gh login, issue access and alpha content limits.', () => pinTeamIssue(url, issue))
   } else {
-    console.log('SKIP GitHub authorization. Run npm run preflight:github with permission.')
+    console.log('SKIP GitHub authorization. Run node setup.js github with permission.')
   }
   return passed
 }

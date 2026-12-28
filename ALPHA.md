@@ -58,13 +58,14 @@ variables unset, including `CORE_DIR` from rehearsal. Shell variables override
   Confirm the [Codex CLI and login](README.md#shared-cli-prerequisites), budget,
   proxy access and trusted storage. Never log URLs, secrets or trial files.
 
-Run `npm run preflight` for offline checks. Fix every FAIL and repeat.
+Run `node setup.js preflight` for offline checks. Use the same shell PATH
+for both checks and any later authorized startup. Fix every FAIL and repeat.
 A zero exit only covers the reported checks. Git HEAD and tracked changes
 plus readable build files cannot establish build provenance. Access checks
 do not write a probe file or establish disk capacity. Codex help only
 checks advertised flags. Verify all SKIP items manually.
 
-Only with permission, run `npm run preflight:github` to check issue access.
+Only with permission, run `node setup.js github` to check issue access.
 This also makes one authenticated GET to api.github.com using the same
 GitHub CLI credential and issue validation as startup. No issue is saved
 or displayed. Neither preflight starts a server, contacts Slack or runs
