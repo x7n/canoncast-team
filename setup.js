@@ -1,17 +1,18 @@
 import { execFileSync } from 'node:child_process'
 import { accessSync, constants, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import * as util from 'node:util'
 import { githubRead } from './layout.js'
 import { issueEndpoint, pinTeamIssue } from './team-issue.js'
 
 const pin = '7006df2f3492a05000ce001edde40b1e284558fa'
-const template = {
-  CORE_DIR: '', PILOT_ISSUE_URL: '', PILOT_ORIGIN: '',
-  SLACK_TEAM_ID: '', SLACK_CHANNEL_ID: '', SLACK_OPERATOR_ID: '', SLACK_REVIEWER_ID: '',
-  SLACK_CLIENT_ID: '', SLACK_CLIENT_SECRET: '', SLACK_BOT_TOKEN: '',
-}
+const keys = [
+  'CORE_DIR', 'PILOT_ISSUE_URL', 'PILOT_ORIGIN',
+  'SLACK_TEAM_ID', 'SLACK_CHANNEL_ID', 'SLACK_OPERATOR_ID', 'SLACK_REVIEWER_ID',
+  'SLACK_CLIENT_ID', 'SLACK_CLIENT_SECRET', 'SLACK_BOT_TOKEN',
+]
 
 function privateEntry(path, directory) {
   const s = lstatSync(path)
@@ -31,13 +32,13 @@ function ensureDirectory(path) {
 function prepare(root, file, data) {
   ensureDirectory(root)
   try {
-    writeFileSync(file, JSON.stringify(template, null, 2) + '\n', { flag: 'wx', mode: 0o600 })
+    writeFileSync(file, keys.map(key => key + '=').join('\n') + '\n', { flag: 'wx', mode: 0o600 })
   } catch (error) {
     if (error.code !== 'EEXIST') throw error
   }
   privateEntry(file, false)
   ensureDirectory(data)
-  console.log('Edit ~/.canoncast-team/config.json privately, then run npm run preflight.')
+  console.log('Edit ~/.canoncast-team/config.env privately, then run npm run preflight.')
 }
 
 function command(program, args, cwd) {
@@ -54,9 +55,9 @@ export function supported(version) {
 }
 
 export async function main(action, home = homedir(), read = githubRead) {
-  if (!['setup', 'preflight', 'github', 'start'].includes(action)) throw Error()
+  if (!['setup', 'preflight', 'github'].includes(action)) throw Error()
   const root = join(home, '.canoncast-team')
-  const file = join(root, 'config.json')
+  const file = join(root, 'config.env')
   const data = join(root, 'data')
   if (!supported(process.versions.node) || !process.getuid) {
     console.error('UNSUPPORTED Use stable Node 22.17+ on 22.x or 24+ on macOS or Linux.')
@@ -69,7 +70,7 @@ export async function main(action, home = homedir(), read = githubRead) {
   console.log('OK Node', process.versions.node)
   privateEntry(root, true)
   privateEntry(file, false)
-  const config = JSON.parse(readFileSync(file, 'utf8'))
+  const config = util.parseEnv(readFileSync(file, 'utf8'))
   const value = key => typeof config[key] === 'string' && config[key].trim() === config[key] ? config[key] : ''
   let passed = true
   function check(label, fix, test) {
@@ -84,9 +85,11 @@ export async function main(action, home = homedir(), read = githubRead) {
     return false
   }
 
-  const core = value('CORE_DIR')
+  const directory = value('CORE_DIR')
   check('Core', 'Set absolute CORE_DIR to a clean checkout at 7006df2 and rebuild it.', () => {
-    if (!isAbsolute(core) || command('git', ['rev-parse', '--show-prefix'], core) ||
+    if (!isAbsolute(directory)) return false
+    const core = resolve(directory)
+    if (command('git', ['rev-parse', '--show-prefix'], core) ||
         command('git', ['rev-parse', 'HEAD'], core) !== pin ||
         command('git', ['diff', '--no-ext-diff', '--no-textconv', '--name-only', 'HEAD'], core)) return false
     return ['dist/src/decision.js', 'fixtures/waiting-run.json'].every(name => {
@@ -127,11 +130,6 @@ export async function main(action, home = homedir(), read = githubRead) {
   } else {
     console.log('SKIP GitHub authorization. Run npm run preflight:github with permission.')
   }
-  if (passed && action === 'start') {
-    process.env.CORE_DIR = core
-    const { listen } = await import('./live.js')
-    await listen(config, data, 'team-issue')
-  }
   return passed
 }
 
@@ -139,7 +137,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     if (!await main(process.argv[2])) process.exitCode = 1
   } catch {
-    console.error('Check ~/.canoncast-team setup, JSON, ownership and permissions (700 directories, 600 file). See ALPHA.md.')
+    console.error('Check ~/.canoncast-team setup, config.env, ownership and permissions (700 directories, 600 file). See ALPHA.md.')
     process.exitCode = 1
   }
 }

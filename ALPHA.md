@@ -29,16 +29,19 @@ From `team` on macOS or Linux with the prerequisites above, run once:
 npm run setup
 ```
 
-This creates `~/.canoncast-team/config.json` (600) and an empty
+This creates `~/.canoncast-team/config.env` (600) and an empty
 `~/.canoncast-team/data` (700) under a private directory. Repeating setup
 preserves existing configuration and state. Never use setup to repair missing
 files from a previous trial. Use a dedicated account with a private local
 home outside all repositories, without cloud sync. Keep the default umask
 or use 077. Setup installs nothing. Windows permissions are unsupported.
 
-Edit the JSON privately, preserving all keys. Set CORE_DIR to the absolute
-path of the trusted built Git checkout. Never put secrets in command arguments,
-logs or version control. The JSON supplies the pilot settings directly.
+Edit the private, trusted `config.env` in Node env-file format. Use only the
+template keys, once each. Quote values containing spaces or `#`. Set `CORE_DIR`
+to the absolute path of the trusted built Git checkout. Never put secrets in
+command arguments, logs or version control. Use a clean shell with the template
+variables unset, including `CORE_DIR` from rehearsal. Shell variables override
+`--env-file` at startup, while preflight reads the file directly.
 
 
 - Choose a team-owned GitHub.com issue, with a title (≤256 characters) and
@@ -51,7 +54,7 @@ logs or version control. The JSON supplies the pilot settings directly.
   channel, invited bot and two consenting members. Verify channel membership
   manually. Set `SLACK_OPERATOR_ID` distinct from `SLACK_REVIEWER_ID`.
 - Set `PILOT_ISSUE_URL` to the exact canonical
-  `https://github.com/OWNER/REPO/issues/NUMBER` in the JSON.
+  `https://github.com/OWNER/REPO/issues/NUMBER` in `config.env`.
   Confirm the [Codex CLI and login](README.md#shared-cli-prerequisites), budget,
   proxy access and trusted storage. Never log URLs, secrets or trial files.
 
@@ -70,15 +73,14 @@ a draft. Trust your local Git, gh and Codex executables.
 ## First run
 
 Check that data is empty for a **new** trial. Use a separate private OS
-account for each new trial with this setup. Only when authorized for live
-use, run from `team`:
+account for each new trial with this setup. Only for a separately authorized later live
+run, start the existing pilot from `team` after preflight:
 
 ```sh
 umask 077
-npm run alpha
+node --env-file="$HOME/.canoncast-team/config.env" live.js "$HOME/.canoncast-team/data" team-issue
 ```
 
-This runs local checks and always selects `team-issue`.
 Startup reads and pins the issue once. Never omit the selector. The legacy
 default can post on startup. Keep the terminal private.
 
@@ -97,7 +99,7 @@ default can post on startup. Keep the terminal private.
 
 ## Recovery
 
-Restart with `npm run alpha` using the original account, path,
+For an authorized restart, repeat the first-run command with the original account, path,
 code and environment. Sign in again. The URL and snapshot persist. A restart
 does not send or dispatch. If delivery is uncertain, inspect the channel.
 If launch is uncertain, refresh and reconcile the job ID with the original
