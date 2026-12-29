@@ -1,3 +1,5 @@
+import { plan } from './delivery.js'
+import { fixtureProposal } from './run-review.js'
 import { DatabaseSync } from 'node:sqlite'
 import { elapsed } from './browser/delivery.js'
 import { createHash, generateKeyPairSync, sign } from 'node:crypto'
@@ -237,9 +239,9 @@ for (const [index, option, title, fact, excluded] of [
   })
 }
 
-async function dailySetup(t, runner, dir, data, provider, notification, selector = 'team-issue') {
+async function dailySetup(t, runner, dir, data, provider, notification, selector = 'team-issue', propose) {
   const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, data ? selector : 'offerbound-27', {
-    runner, provider, notification, url: data?.html_url, read: url => {
+    runner, propose, provider, notification, url: data?.html_url, read: url => {
       assert.notEqual(provider, 'fixture', 'fixture must not call GitHub')
       assert.ok(!dir, 'restart must use the pinned snapshot')
       if (data) { assert.equal(url, data.html_url); return data }
@@ -716,4 +718,106 @@ test('pre-plan Daily Work restart keeps the original decision, claim and draft',
   assert.equal((await next.operator('start')).status, 409)
   assert.equal((await next.operator('notify')).status, 409)
   assert.equal(readFileSync(join(dir, 'pilot.json'), 'utf8'), binding)
+})
+
+for (const choice of ['approve', 'reject']) {
+  test('synthetic Offerbound 17 Run Review · ' + choice, async t => {
+    let calls = 0
+    const runner = (job, cwd, fd) => writeSync(fd,
+      '{"type":"thread.started","thread_id":"private-thread"}\n' +
+      '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"private draft"}}\n' +
+      '{"type":"turn.completed"}\n')
+    const propose = async evidence => {
+      calls++
+      assert.doesNotMatch(JSON.stringify(evidence), /private|<script>|UTEST|token/)
+      const p = JSON.parse(fixtureProposal(evidence))
+      evidence.plan.steps.length = 0
+      return JSON.stringify({ ...p, hypothesis: '<script>bad()</script>' })
+    }
+    const open = dir => dailySetup(t, runner, dir, { ...catalog, body: '<script>private issue</script>' },
+      'github', 'preview', 'offerbound-17', choice === 'approve' ? propose : undefined)
+    const first = await open()
+    await first.operator('notify')
+    await first.reviewer('approval-publication')
+    await first.operator('start')
+    const draft = (await first.reviewer()).body
+    assert.doesNotMatch(draft, /Run Review/)
+    assert.equal((await first.reviewer('review-propose-offline-' + '0'.repeat(64))).status, 409)
+    const verdict = choice === 'approve' ? 'accept' : 'rework'
+    assert.equal((await first.reviewer(draft.match(new RegExp(verdict + '-[a-f0-9]{64}'))[0])).status, 303)
+    const db = new DatabaseSync(join(first.dir, 'decision.sqlite'))
+    t.after(() => db.close())
+    db.exec("UPDATE delivery_events SET detail=json_set(detail,'$.extra','private'), at=NULL WHERE kind='verified'")
+    const missing = (await first.reviewer()).body
+    assert.match(missing, /Verification interval unknown/)
+    assert.doesNotMatch(missing, /review-propose-/)
+    db.exec("UPDATE delivery_events SET at=(SELECT at FROM delivery_events WHERE kind='completed')+720000 WHERE kind='verified'")
+    const original = db.prepare("SELECT * FROM delivery_events WHERE step!='review'")
+    const baseline = original.all()
+    const page = (await first.reviewer()).body
+    assert.match(page, /W5 · Reviewer verification · 12 min 0 s/)
+    assert.match(page, /Cause of delay.*unknown/)
+    assert.doesNotMatch((await first.operator()).body, /Run Review/)
+    const request = page.match(/review-propose-(?:offline|model)-[a-f0-9]{64}/)[0]
+    assert.equal((await first.operator(request)).status, 403)
+    assert.equal((await first.reviewer(request)).status, 303)
+    assert.equal((await first.reviewer(request)).status, 409)
+    first.server.close()
+    const next = await open(first.dir)
+    const review = (await next.reviewer()).body
+    assert.doesNotMatch(review, /<script>/)
+    assert.match(review, choice === 'approve' ? /&lt;script&gt;bad/ : /Offline fixture/)
+    const action = review.match(new RegExp('review-' + choice + '-[a-f0-9]{64}'))[0]
+    assert.equal((await next.operator(action)).status, 403)
+    assert.equal((await next.reviewer(action, 'https://wrong.example')).status, 403)
+    assert.equal((await next.reviewer(action + '0')).status, 409)
+    db.exec("UPDATE delivery_events SET at=at+1 WHERE kind='verified'")
+    assert.equal((await next.reviewer(action)).status, 503)
+    db.exec("UPDATE delivery_events SET at=at-1 WHERE kind='verified'")
+    assert.equal((await next.reviewer(action)).status, 303)
+    next.server.close()
+    const last = await open(first.dir)
+    assert.equal((await last.reviewer(action)).status, 409)
+    assert.equal((await last.reviewer(action.replace(choice, choice === 'approve' ? 'reject' : 'approve'))).status, 409)
+    assert.match((await last.reviewer()).body, choice === 'approve' ? /Candidate saved/ : /No candidate created/)
+    assert.deepEqual(original.all(), baseline)
+    const rows = db.prepare("SELECT * FROM delivery_events WHERE step='review' ORDER BY rowid").all()
+    assert.deepEqual(rows.map(row => row.kind), ['proposed', 'reviewed'])
+    const { candidate } = JSON.parse(rows[1].detail)
+    if (choice === 'approve') {
+      assert.deepEqual(candidate.steps, plan.steps)
+      assert.equal(candidate.checklists.verdict, 'scope-and-source/v1')
+      assert.notEqual(candidate.version, plan.version)
+    } else assert.equal(candidate, null)
+    assert.equal(calls, choice === 'approve' ? 1 : 0)
+    assert.deepEqual([...first.messages, ...next.messages, ...last.messages], [])
+  })
+}
+
+test('Run Review binds offline requests to fixture mode across restarts', async t => {
+  const mock = (job, cwd, fd) => writeSync(fd,
+    '{"type":"thread.started","thread_id":"sample"}\n' +
+    '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"draft"}}\n' +
+    '{"type":"turn.completed"}\n')
+  const open = (runner, dir, propose) =>
+    dailySetup(t, runner, dir, undefined, undefined, 'preview', 'offerbound-27', propose)
+  const first = await open(mock)
+  await first.operator('notify')
+  await first.reviewer('application')
+  await first.operator('start')
+  const draft = (await first.reviewer()).body
+  await first.reviewer(draft.match(/accept-[a-f0-9]{64}/)[0])
+  const request = (await first.reviewer()).body.match(/review-propose-offline-[a-f0-9]{64}/)[0]
+  first.server.close()
+
+  const live = await open(runLayout, first.dir)
+  assert.match((await live.reviewer()).body, /Proposal provider unavailable/)
+  assert.equal((await live.reviewer(request)).status, 409)
+  live.server.close()
+
+  let calls = 0
+  const changed = await open(mock, first.dir, () => { calls++ })
+  assert.match((await changed.reviewer()).body, /Request model proposal/)
+  assert.equal((await changed.reviewer(request)).status, 409)
+  assert.equal(calls, 0)
 })

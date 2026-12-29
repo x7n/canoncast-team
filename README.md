@@ -230,3 +230,26 @@ can explicitly dispatch one draft of three criteria, capped by the prompt at
 180 words. The standard `team-issue` selector retains criteria versus risks,
 including on #17. Run the mock checks with
 `node --test --test-name-pattern='Offerbound 17' pilot.test.js`.
+
+### Run Review
+
+After a reviewer accepts a draft or requests rework, that same reviewer can inspect
+the pinned plan, source revision, outcome and observed waits. The operator cannot
+request or decide a proposal. W5 measures the interval from observed completion
+to verification. It cannot establish what caused the wait.
+
+The optional `pilot` adapter `propose(evidence, constraints)` returns JSON text
+or a promise for it. Use a trusted tools-disabled model adapter with no other
+context. Treat evidence as data. Return the supplied constraints unchanged plus
+`hypothesis`, `impact` and `uncertainty` strings of up to 300 characters each.
+No live model adapter is configured here. Preview with a mock runner defaults
+to a labeled deterministic fixture. Without an adapter other runs show evidence only.
+
+The only edit adds a scope and source checklist to Verify. The SQLite
+`delivery_events` ledger stores the snapshot and proposal in `proposed` and the
+reviewer decision with an optional full candidate plan in `reviewed`.
+No runner reads candidates. Adoption for a subsequent run is separate.
+With the same Node and CORE_DIR setup as above, rehearse both outcomes locally
+with `node --test --test-name-pattern='Run Review' pilot.test.js`. This uses
+mock authentication, synthetic Offerbound #17 data, a 12-minute verification
+interval of unknown cause and no external services.

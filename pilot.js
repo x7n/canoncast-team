@@ -98,7 +98,7 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   let actions
   try {
     gate.pause(request)
-    if (daily) actions = dailyActions(dir, input, gate, adapters.runner, delivery, fresh, provider, decision)
+    if (daily) actions = dailyActions(dir, input, gate, adapters.runner, delivery, fresh, provider, decision, adapters.propose)
   } catch (error) {
     gate.close()
     throw error
