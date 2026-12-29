@@ -18,7 +18,7 @@ export function render(role, snapshot, notified, choice, result, live, notificat
   const { question: ask, options: choices, names: labels, row: preview } = decisionSpec
   const operator = role === 'operator'
   const button = (action, label) =>
-    `<form method="post" action="./${action}"><button>${label}</button></form>`
+    delivery?.readOnly ? '' : `<form method="post" action="./${action}"><button>${label}</button></form>`
   const decision = choice ? `<article>Decision saved · ${labels[choice]}${preview(choice)}</article>` : ''
   let panel
   if (!notified) {

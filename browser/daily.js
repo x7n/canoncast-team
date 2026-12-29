@@ -1,5 +1,5 @@
 import { initializeDelivery, history, observe, claimAttempt, verify } from '../delivery.js'
-import { reviewState, reviewAction, fixtureProposal } from '../run-review.js'
+import { recordedApproval, reviewState, reviewAction, fixtureProposal } from '../run-review.js'
 import { isDeepStrictEqual } from 'node:util'
 import { createFollowUp, followUpPin, startAction } from '../follow-up.js'
 import { deliveryView, runReview, comparison } from './delivery.js'
@@ -64,15 +64,16 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
   }
 
   function followUp(events, job) {
-    const approval = events.reviewed && reviewState(events, job)?.decision
+    const current = events.reviewed && reviewState(events, job)?.decision
     const child = events.followup?.detail
-    if (!events.followup) return { approval }
+    if (!events.followup) return { approval: current }
+    const approval = current ?? recordedApproval(events)
     const pin = followUpPin(input.request, provider, approval)
     const view = gate.view(child, reviewer)
     const record = db.prepare('SELECT sent FROM notifications WHERE run=?').get(child)
     if (child === runId || !isDeepStrictEqual(view?.request, { ...input.request, runId: child }) ||
         ![-1, 0, 1].includes(record?.sent)) throw Error('Missing follow-up state')
-    return { approval, view, record, pin, events: checkedHistory(view, record.sent, pin) }
+    return { approval, readOnly: !current, view, record, pin, events: checkedHistory(view, record.sent, pin) }
   }
   try {
     if (delivery && fresh) initializeDelivery(db, input.request, provider)
@@ -112,6 +113,7 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
       const running = runningRun === runId
       const notice = record.sent === -1 ? undefined : record
       if (!operator && !notice) return send(403)
+      if (!get && next?.readOnly) return send(409)
       const choice = view.resolution?.option
       const job = candidate ? choice && briefStatus(dir, view, delivery) : baseJob
       if (!get && action.startsWith('followup-')) {
@@ -142,7 +144,12 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
           progress.html += runReview(reviewState(events, result), provide)
         if (next?.approval?.candidate && (operator || next.record?.sent >= 0)) {
           const childJob = candidate ? result : next.view?.resolution && briefStatus(dir, next.view, true)
-          progress.html += comparison(baseline, next.approval, candidate ? events : next.events, childJob, candidate)
+          progress.html += comparison(baseline, next.approval, candidate ? events : next.events, childJob, candidate, !next.readOnly)
+        }
+        if (next?.readOnly) {
+          progress.html += '<section>Read only · Restore the original baseline draft evidence to continue.</section>'
+          progress.readOnly = true
+          progress.controls = ''
         }
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
           result, live, notification, decision, progress), { 'Content-Type': 'text/html; charset=utf-8' })

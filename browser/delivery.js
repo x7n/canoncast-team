@@ -106,13 +106,13 @@ function measures(events, available) {
     escape(dispatch?.detail ?? 'unknown'),
     escape(completed && available ? JSON.parse(completed.detail).model ?? 'unknown' : 'unknown'),
     outcome ? elapsed(completed.at, verified.at) : 'unknown',
-    outcome === 'accept' ? elapsed(pinned.at, verified.at) : 'No acceptance observed',
+    outcome === 'accept' ? elapsed(pinned.at, verified.at) : available ? 'No acceptance observed' : 'unknown',
     outcome ? outcome === 'accept' ? '0' : '1' : 'unknown',
     outcome ? outcome === 'accept' ? 'Accepted' : 'Rework requested' : available ? 'Pending' : 'Evidence unavailable',
   ]
 }
 
-export function comparison(base, approval, child, job, onChild) {
+export function comparison(base, approval, child, job, onChild, baselineAvailable = true) {
   const title = escape(approval.candidate.version)
   if (!child) return `<section><h2>Approved candidate</h2>
     <p>${title} · ${approval.candidate.checklists.verdict}</p>
@@ -120,7 +120,7 @@ export function comparison(base, approval, child, job, onChild) {
     <form method="post" action="./${startAction(approval)}"><button>Start follow-up</button></form></section>`
   const available = !child.completed || (job?.status === 'completed' &&
     draftRevision(job.draft) === JSON.parse(child.completed.detail).revision)
-  const left = measures(base, true)
+  const left = measures(base, baselineAvailable)
   const right = measures(child, available)
   const rows = ['Scope', 'Runner', 'Reported model', 'Verification wait', 'Time to acceptance', 'Rework requests', 'Outcome']
     .map((label, i) => `<tr><th scope="row">${label}</th><td>${left[i]}</td><td>${right[i]}</td></tr>`).join('')

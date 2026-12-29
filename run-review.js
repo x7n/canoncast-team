@@ -1,12 +1,15 @@
 import { isDeepStrictEqual } from 'node:util'
 import { plan, draftRevision as digest } from './delivery.js'
 
-// Only the authenticated reviewer path builds this projection. Exclude issue text,
-// draft text, identities, runner traces, file paths and arbitrary event details.
+// Exclude issue and draft text, identities, runner traces, paths and arbitrary event details.
 export function snapshot(events, job) {
-  const { pinned, claimed, decided, dispatch, completed, verified } = events
+  const { completed, verified } = events
   if (!verified || job?.status !== 'completed' || job.id !== completed.attempt ||
       digest(job.draft) !== JSON.parse(completed.detail).revision) return
+  return recordedSnapshot(events)
+}
+
+function recordedSnapshot({ pinned, claimed, decided, dispatch, completed, verified }) {
   const pin = JSON.parse(pinned.detail)
   const { verdict, revision } = JSON.parse(verified.detail)
   if (!isDeepStrictEqual(pin.plan, plan)) throw Error('Unexpected plan')
@@ -69,7 +72,17 @@ function decisionFor(action, proposal) {
 }
 
 export function reviewState(events, job) {
-  const evidence = snapshot(events, job)
+  return validateReview(events, snapshot(events, job))
+}
+
+// Recover lineage for an already pinned child only. New actions still require
+// the original draft to match the ledger via reviewState.
+export function recordedApproval(events) {
+  if (events.followup && events.verified)
+    return validateReview(events, recordedSnapshot(events))?.decision
+}
+
+function validateReview(events, evidence) {
   if (!evidence) return
   const state = { evidence, id: digest(evidence), measurable: evidence.waits.find(w => w.id === 'W5').ms !== null }
   const { proposed, reviewed } = events
