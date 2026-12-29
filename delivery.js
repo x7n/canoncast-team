@@ -37,11 +37,23 @@ export function initializeDelivery(db, request, provider) {
   db.exec('COMMIT')
 }
 
-export function history(db, runId) {
+export function history(db, request, provider, sent, choice, attempt) {
+  const { runId, evidence } = request
   const rows = db.prepare('SELECT * FROM delivery_events WHERE run=? ORDER BY rowid').all(runId)
   const events = Object.fromEntries(rows.map(row => [row.kind, row]))
-  if (JSON.stringify(JSON.parse(events.pinned.detail).plan) !== JSON.stringify(plan))
-    throw Error('Unexpected delivery plan')
+  const { pinned, claimed, confirmed, decided, dispatch, completed, verified } = events
+  if (pinned?.detail !== JSON.stringify({ plan, provider, evidence }) ||
+      Boolean(claimed) !== (sent >= 0) || Boolean(confirmed) !== (sent === 1) ||
+      decided?.detail !== choice || (choice && !claimed) ||
+      dispatch?.attempt !== attempt || (dispatch && !choice) ||
+      rows.some(row => ['job', 'verdict'].includes(row.step) && (!attempt || row.attempt !== attempt)))
+    throw Error('Inconsistent delivery history')
+  const result = completed && JSON.parse(completed.detail)
+  const review = verified && JSON.parse(verified.detail)
+  if ((completed && !/^[a-f0-9]{64}$/.test(result.revision)) ||
+      (verified && (!completed || review.revision !== result.revision ||
+        !['accept', 'rework'].includes(review.verdict))))
+    throw Error('Inconsistent draft verification')
   return events
 }
 

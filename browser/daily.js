@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { briefStatus, dispatchResolved, initializeJobs, runLayout, runTeam } from '../dispatch.js'
+import { briefJob, briefStatus, dispatchResolved, initializeJobs, runLayout, runTeam } from '../dispatch.js'
 import { intake, pin } from '../layout.js'
 import { options } from './views.js'
 import { question, render } from './handoff.js'
@@ -51,10 +51,22 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
   const live = runner === undefined || runner === runLayout
   initializeJobs(db)
   db.prepare('INSERT OR IGNORE INTO notifications VALUES (?, -1)').run(runId)
+  function checkedHistory(view, sent) {
+    const choice = view.resolution?.option
+    const claim = db.prepare('SELECT id, scope FROM brief_jobs').get()
+    if (claim && (claim.scope !== choice || claim.id !== briefJob(view).id))
+      throw Error('Unexpected draft claim')
+    return history(db, input.request, provider, sent, choice, claim?.id)
+  }
   try {
     if (delivery && fresh) initializeDelivery(db, input.request, provider)
-    if (decision === catalogPriority && !delivery) throw Error('Missing priority ledger')
-    if (delivery) history(db, runId)
+    if (delivery) {
+      const { sent } = db.prepare('SELECT sent FROM notifications WHERE run=?').get(runId)
+      checkedHistory(gate.view(runId, reviewer), sent)
+    } else if (decision === catalogPriority ||
+        db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='delivery_events'").get()) {
+      throw Error('Missing delivery binding')
+    }
   } catch (error) {
     db.close()
     throw error
@@ -69,19 +81,14 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
       const notice = record.sent === -1 ? undefined : record
       if (!operator && !notice) return send(403)
       const choice = view.resolution?.option
-      if (decision === catalogPriority) {
-        const events = history(db, runId)
-        if (events.decided?.detail !== choice ||
-            JSON.stringify(JSON.parse(events.pinned.detail).evidence) !== JSON.stringify(input.request.evidence))
-          return send(409)
-      }
+      if (delivery) checkedHistory(view, record.sent)
       const job = choice && briefStatus(dir, view, delivery)
       if (delivery) observe(db, runId, job, running)
       if (get) {
         if (action) return send(404)
         const result = running && job?.status !== 'completed' ? { ...job, status: 'running' } : job
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
-          result, live, notification, decision, delivery && deliveryView(history(db, runId), result, operator)), { 'Content-Type': 'text/html; charset=utf-8' })
+          result, live, notification, decision, delivery && deliveryView(checkedHistory(view, record.sent), result, operator)), { 'Content-Type': 'text/html; charset=utf-8' })
       }
       if (operator && action === 'notify') {
         if (notice) return send(409)

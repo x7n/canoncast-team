@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { issue, promptFor } from './layout.js'
 import { briefStatus, dispatch, runLayout } from './dispatch.js'
-import { catalogURL, teamPrompt, issueEndpoint, pinTeamIssue } from './team-issue.js'
+import { teamPrompt, issueEndpoint, pinTeamIssue } from './team-issue.js'
 import { pilot } from './pilot.js'
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -536,6 +536,30 @@ test('no-send rehearsal records one mock attempt and reviewer verdict across res
   assert.match(changed, /Original draft unavailable/)
   assert.match(changed, /Draft evidence unavailable/)
   assert.doesNotMatch(changed, /Draft accepted|Accept draft|Unverified draft|different/)
+  const bindingFile = join(first.dir, 'pilot.json')
+  const saved = readFileSync(bindingFile, 'utf8')
+  const binding = JSON.parse(saved)
+  delete binding.delivery
+  writeFileSync(bindingFile, JSON.stringify(binding))
+  await assert.rejects(open(first.dir), /Missing delivery binding/)
+  writeFileSync(bindingFile, saved)
+  const ledger = new DatabaseSync(join(first.dir, 'decision.sqlite'))
+  try {
+    const originals = ledger.prepare('SELECT * FROM delivery_events ORDER BY rowid').all()
+    for (const edit of [
+      "SET attempt='other' WHERE kind='dispatch'",
+      "SET attempt='other' WHERE kind='verified'",
+      "SET detail=json_set(detail,'$.provider','slack') WHERE kind='pinned'",
+      "SET detail=json_set(detail,'$.verdict','other') WHERE kind='verified'",
+      "SET detail=json_set(detail,'$.revision',lower(hex(zeroblob(32)))) WHERE kind='completed'",
+    ]) {
+      ledger.exec('UPDATE delivery_events ' + edit)
+      assert.equal((await next.reviewer()).status, 503)
+      await assert.rejects(open(first.dir), /Inconsistent/)
+      for (const { kind, attempt, detail } of originals)
+        ledger.prepare('UPDATE delivery_events SET attempt=?, detail=? WHERE kind=?').run(attempt, detail, kind)
+    }
+  } finally { ledger.close() }
 })
 
 test('unavailable and reversed times remain unknown', () => {
@@ -545,7 +569,7 @@ test('unavailable and reversed times remain unknown', () => {
   assert.equal(elapsed(100, 100), '0 s')
 })
 
-const catalog = { ...data, html_url: catalogURL, number: 17 }
+const catalog = { ...data, html_url: 'https://github.com/x7n/offerbound/issues/17', number: 17 }
 const slices = {
   'approval-publication': 'Maintainer approval and explicit publication',
   'stale-history': 'Stale proposal handling and version history',
@@ -597,7 +621,7 @@ for (const [option, label] of Object.entries(slices)) {
 test('Offerbound 17 rejects wrong sources, altered pins and inconsistent choice evidence', async t => {
   const runner = assert.fail
   const open = dir => dailySetup(t, runner, dir, catalog, 'github', 'preview', 'offerbound-17')
-  await assert.rejects(pilot({ ...env, PILOT_ISSUE_URL: url }, undefined, null, 'offerbound-17'), /Offerbound #17/)
+  await assert.rejects(pilot({ ...env, PILOT_ISSUE_URL: 'https://github.com/other/offerbound/issues/17' }, undefined, null, 'offerbound-17'), /Offerbound #17/)
   assert.throws(() => teamPrompt('stale-history', data), /Unexpected issue/)
   const ordinary = await dailySetup(t, runner, undefined, catalog, 'github', 'preview')
   await ordinary.operator('notify')
@@ -622,7 +646,8 @@ test('Offerbound 17 rejects wrong sources, altered pins and inconsistent choice 
   const db = new DatabaseSync(join(first.dir, 'decision.sqlite'))
   try {
     db.prepare("UPDATE delivery_events SET detail='stale-history' WHERE kind='decided'").run()
-    assert.equal((await first.operator('start')).status, 409)
+    assert.equal((await first.operator('start')).status, 503)
+    await assert.rejects(open(first.dir), /Inconsistent delivery/)
     assert.equal(db.prepare('SELECT count(*) AS n FROM brief_jobs').get().n, 0)
   } finally { db.close() }
 })

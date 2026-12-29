@@ -51,7 +51,7 @@ function launch(job, cwd, stdout, prompt) {
   })
 }
 
-function briefJob({ request, resolution }) {
+export function briefJob({ request, resolution }) {
   const { version, decisionId, revision, option } = resolution
   return { id: ['brief', version, request.runId, decisionId, revision].join(':'), option }
 }
