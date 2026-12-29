@@ -30,7 +30,7 @@ async function setup(t, existing, name, adapters) {
   if (!existing) t.after(() => rmSync(dir, { recursive: true, force: true }))
   const messages = []
   const mock = { [team]: 'TTEST', [user]: 'UTEST', sub: 'UTEST' }
-  const { server, announce, dailyURL } = await pilot(adapters ? { ...env, SLACK_OPERATOR_ID: "UOP", PILOT_ISSUE_URL: adapters.url,
+  const { server, announce, dailyURL } = await pilot(adapters ? { ...env, ...adapters.proposalEnv, SLACK_OPERATOR_ID: "UOP", PILOT_ISSUE_URL: adapters.url,
     PILOT_NOTIFICATION_PROVIDER: adapters.notification, PILOT_ISSUE_PROVIDER: adapters.provider } : env, dir, async (url, { headers, body }) => {
     if (url === 'https://slack.com/openid/connect/keys')
       return Response.json({ keys: [{ kid: 'test', ...publicKey.export({ format: 'jwk' }) }] })
@@ -240,9 +240,9 @@ for (const [index, option, title, fact, excluded] of [
   })
 }
 
-async function dailySetup(t, runner, dir, data, provider, notification, selector = 'team-issue', propose) {
+async function dailySetup(t, runner, dir, data, provider, notification, selector = 'team-issue', propose, proposalEnv) {
   const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, data ? selector : 'offerbound-27', {
-    runner, propose, provider, notification, url: data?.html_url, read: url => {
+    runner, propose, proposalEnv, provider, notification, url: data?.html_url, read: url => {
       assert.notEqual(provider, 'fixture', 'fixture must not call GitHub')
       assert.ok(!dir, 'restart must use the pinned snapshot')
       if (data) { assert.equal(url, data.html_url); return data }
@@ -824,8 +824,17 @@ test('Run Review binds offline requests to fixture mode across restarts', async 
   assert.equal(calls, 0)
   changed.server.close()
 
-  const model = proposalModel({ PILOT_PROPOSAL_PROVIDER: 'claude', PILOT_PROPOSAL_CENTS: '10',
-    PILOT_PROPOSAL_API_KEY: 'test' }, async () => { calls++; throw Error('private error') })
+  const proposalEnv = { PILOT_PROPOSAL_PROVIDER: 'claude', PILOT_PROPOSAL_CENTS: '10',
+    PILOT_PROPOSAL_API_KEY: 'test' }
+  const configured = propose => dailySetup(t, mock, first.dir, undefined, undefined, 'preview',
+    'offerbound-27', propose, proposalEnv)
+  await assert.rejects(configured(fixtureProposal), /Unexpected proposal provider/)
+  const wired = await configured()
+  // Inspect only. All paid POSTs below use an injected mock executable.
+  assert.match((await wired.reviewer()).body, /Request paid Claude proposal · 10¢/)
+  wired.server.close()
+
+  const model = proposalModel(proposalEnv, async () => { calls++; throw Error('private error') })
   const paid = await open(mock, first.dir, model)
   const page = (await paid.reviewer()).body
   assert.match(page, /Request paid Claude proposal · 10¢/)
