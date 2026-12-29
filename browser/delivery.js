@@ -83,6 +83,7 @@ export function runReview(state, provider, fixture) {
     ${decision ? (decision.candidate ? 'Reviewer approved · Candidate saved for a subsequent run · ' +
       escape(decision.candidate.version) : 'Reviewer rejected · No candidate created')
     : button('approve', 'Approve candidate') + button('reject', 'Reject proposal')}`
+    : !state.measurable ? 'Verification interval unknown. Proposal unavailable.'
     : !provider ? 'Proposal provider unavailable' : button('propose', fixture ? 'Request offline fixture' : 'Request model proposal')
   return `<section aria-label="Run Review"><h2>Run Review</h2>
     <p>${escape(evidence.plan.version)} · ${escape(evidence.scope)} · ${escape(evidence.outcome.verdict)}

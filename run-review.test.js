@@ -23,7 +23,7 @@ test('only a bounded checklist change against the exact snapshot is valid', () =
 })
 
 test('late, invalid or stale provider replies never write', async () => {
-  const state = { evidence, id: valid.snapshot }
+  const state = { evidence, measurable: true, id: valid.snapshot }
   const request = (read, provide, active) => reviewAction({ prepare: assert.fail },
     'review-propose-' + state.id, read, provide, active)
   assert.equal(await request(() => state, fixtureProposal, () => false), 403)

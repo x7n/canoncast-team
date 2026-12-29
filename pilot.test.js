@@ -743,9 +743,14 @@ for (const choice of ['approve', 'reject']) {
     const draft = (await first.reviewer()).body
     assert.doesNotMatch(draft, /Run Review/)
     assert.equal((await first.reviewer('review-propose-' + '0'.repeat(64))).status, 409)
-    assert.equal((await first.reviewer(draft.match(/accept-[a-f0-9]{64}/)[0])).status, 303)
+    const verdict = choice === 'approve' ? 'accept' : 'rework'
+    assert.equal((await first.reviewer(draft.match(new RegExp(verdict + '-[a-f0-9]{64}'))[0])).status, 303)
     const db = new DatabaseSync(join(first.dir, 'decision.sqlite'))
     t.after(() => db.close())
+    db.exec("UPDATE delivery_events SET detail=json_set(detail,'$.extra','private'), at=NULL WHERE kind='verified'")
+    const missing = (await first.reviewer()).body
+    assert.match(missing, /Verification interval unknown/)
+    assert.doesNotMatch(missing, /review-propose-/)
     db.exec("UPDATE delivery_events SET at=(SELECT at FROM delivery_events WHERE kind='completed')+720000 WHERE kind='verified'")
     const original = db.prepare("SELECT * FROM delivery_events WHERE step!='review'")
     const baseline = original.all()

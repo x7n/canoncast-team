@@ -8,6 +8,7 @@ export function snapshot(events, job) {
   if (!verified || job?.status !== 'completed' || job.id !== completed.attempt ||
       digest(job.draft) !== JSON.parse(completed.detail).revision) return
   const pin = JSON.parse(pinned.detail)
+  const { verdict, revision } = JSON.parse(verified.detail)
   if (!isDeepStrictEqual(pin.plan, plan)) throw Error('Unexpected plan')
   const wait = (id, reason, start, end) => ({
     id, reason, from: start.kind, to: end.kind, start: start.at, end: end.at,
@@ -16,7 +17,7 @@ export function snapshot(events, job) {
   })
   return {
     run: pinned.run, plan: pin.plan, sources: pin.evidence,
-    scope: decided.detail, outcome: JSON.parse(verified.detail),
+    scope: decided.detail, outcome: { verdict, revision },
     waits: [
       wait('W1', 'Operator handoff', pinned, claimed),
       wait('W2', 'Reviewer decision', claimed, decided),
@@ -70,7 +71,7 @@ function decisionFor(action, proposal) {
 export function reviewState(events, job) {
   const evidence = snapshot(events, job)
   if (!evidence) return
-  const state = { evidence, id: digest(evidence) }
+  const state = { evidence, id: digest(evidence), measurable: evidence.waits.find(w => w.id === 'W5').ms !== null }
   const { proposed, reviewed } = events
   if (proposed) {
     const record = JSON.parse(proposed.detail)
@@ -93,7 +94,7 @@ export function reviewState(events, job) {
 // Approval and the complete candidate are a single atomic insert.
 export async function reviewAction(db, action, read, provide, active) {
   const state = read()
-  if (!state || state.decision) return 409
+  if (!state?.measurable || state.decision) return 409
   const { evidence, proposal, id } = state
   let kind, detail
   if (!proposal && action === 'review-propose-' + id && provide) {
