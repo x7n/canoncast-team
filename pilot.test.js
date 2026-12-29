@@ -5,7 +5,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { request } from 'node:http'
 import { once } from 'node:events'
-import { statSync, mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, statSync, mkdtempSync, rmSync, writeSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { issue, promptFor } from './layout.js'
@@ -677,4 +677,43 @@ test('dispatch rejection records uncertainty before refresh only for a committed
   assert.equal(rows[1].attempt, rows[0].attempt)
   assert.equal((await operator('start')).status, 409)
   assert.equal(calls, 1)
+})
+
+test('pre-plan Daily Work restart keeps the original decision, claim and draft', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'legacy-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  // Reconstruct the persisted d200f2f format independently of the current initializer.
+  const snapshot = { html_url: 'fixture://sample/widgets/issues/42', number: 42,
+    title: '<widget>', body: 'Add a filter.', updated_at: '2026-02-03T04:05:06Z' }
+  const runId = '714c8c92-46a3-4417-8952-01418e255310'
+  const key = { version: 1, runId, decisionId: 'draft', revision: 1 }
+  const request = { ...key, reviewer: 'participant', question: 'Which draft should Codex prepare for this issue?',
+    options: ['criteria', 'risks'], evidence: [{ id: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'),
+      revision: '2026-02-03T04-05-06Z' }] }
+  const binding = JSON.stringify({ origin, team: 'TTEST', channel: 'CTEST', user: 'UTEST',
+    operator: 'UOP', client_id: 'client', input: { snapshot, request }, notification: 'preview' })
+  writeFileSync(join(dir, 'pilot.json'), binding)
+  const id = 'brief:1:' + runId + ':draft:1'
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'))
+  try {
+    db.exec(`CREATE TABLE decision_runs(run TEXT PRIMARY KEY, request TEXT NOT NULL, resolution TEXT) STRICT;
+      CREATE TABLE notifications(run TEXT PRIMARY KEY, sent INTEGER NOT NULL) STRICT;
+      CREATE TABLE brief_jobs(id TEXT PRIMARY KEY, scope TEXT NOT NULL) STRICT;`)
+    db.prepare('INSERT INTO decision_runs VALUES (?,?,?)').run(runId, JSON.stringify(request),
+      JSON.stringify({ ...key, option: 'risks' }))
+    db.prepare('INSERT INTO notifications VALUES (?,1)').run(runId)
+    db.prepare("INSERT INTO brief_jobs VALUES (?,'risks')").run(id)
+  } finally { db.close() }
+  const jobDir = join(dir, id.replaceAll(':', '-'))
+  mkdirSync(jobDir)
+  writeFileSync(join(jobDir, 'events.jsonl'), '{"type":"thread.started","thread_id":"legacy"}\n' +
+    '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"original draft"}}\n' +
+    '{"type":"turn.completed"}\n')
+  const next = await dailySetup(t, assert.fail, dir, snapshot, 'fixture', 'preview')
+  const page = (await next.reviewer()).body
+  assert.match(page, /original draft[\s\S]*Decision saved · Three risks with mitigations/)
+  assert.doesNotMatch(page, /issue-draft|Accept draft|Request rework/)
+  assert.equal((await next.operator('start')).status, 409)
+  assert.equal((await next.operator('notify')).status, 409)
+  assert.equal(readFileSync(join(dir, 'pilot.json'), 'utf8'), binding)
 })
