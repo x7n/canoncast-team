@@ -111,10 +111,14 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
         if (!notice || job?.status !== 'pending dispatch' || running) return send(409)
         running = true
         const claim = delivery ? (conn, job) => claimAttempt(conn, runId, job, live) : undefined
-        void dispatchResolved(dir, view, run, undefined, claim).then(receipt => {
+        void dispatchResolved(dir, view, run, undefined, claim).catch(() => {
+          console.error('Check the original dispatch claim.')
+          // Reconcile immediately. A rolled-back claim has no receipt ID.
+          return delivery ? briefStatus(dir, view, delivery) : undefined
+        }).then(receipt => {
           if (delivery) observe(db, runId, receipt)
         }).catch(() => {
-          console.error('Check the original dispatch claim.')
+          console.error('Could not record dispatch evidence.')
         }).finally(() => {
           running = false
           if (closed) db.close()

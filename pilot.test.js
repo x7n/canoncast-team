@@ -651,3 +651,30 @@ test('Offerbound 17 rejects wrong sources, altered pins and inconsistent choice 
     assert.equal(db.prepare('SELECT count(*) AS n FROM brief_jobs').get().n, 0)
   } finally { db.close() }
 })
+
+test('dispatch rejection records uncertainty before refresh only for a committed claim', async t => {
+  let calls = 0
+  const { operator, reviewer, dir } = await dailySetup(t, async () => {
+    calls++
+    throw Error('runner unavailable')
+  }, undefined, undefined, undefined, 'preview')
+  await operator('notify')
+  await reviewer('application')
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'))
+  t.after(() => db.close())
+  db.exec(`CREATE TRIGGER reject_claim BEFORE INSERT ON delivery_events
+    WHEN new.kind='dispatch' BEGIN SELECT RAISE(ABORT, 'test rollback'); END`)
+  assert.equal((await operator('start')).status, 303)
+  assert.equal(calls, 0)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM brief_jobs').get().n, 0)
+  const events = db.prepare("SELECT kind, actor, attempt FROM delivery_events WHERE step='job' ORDER BY rowid")
+  assert.deepEqual(events.all(), [])
+  db.exec('DROP TRIGGER reject_claim')
+  assert.equal((await operator('start')).status, 303)
+  const rows = events.all()
+  assert.deepEqual(rows.map(row => row.kind), ['dispatch', 'uncertain'])
+  assert.equal(rows[1].actor, 'system')
+  assert.equal(rows[1].attempt, rows[0].attempt)
+  assert.equal((await operator('start')).status, 409)
+  assert.equal(calls, 1)
+})
