@@ -171,3 +171,24 @@ test('core checkout requires both a clean index and a clean working tree', t => 
   git('restore', '--staged', 'tracked')
   assert.doesNotThrow(() => checkTrackedFiles(dir))
 })
+
+test('GitHub intake keeps gh authentication and excludes pilot credentials', t => {
+  const bin = mkdtempSync(join(tmpdir(), 'mock-gh-'))
+  t.after(() => rmSync(bin, { recursive: true, force: true }))
+  writeFileSync(join(bin, 'gh'), `#!/bin/sh
+    [ "$*" = "auth token --hostname github.com" ] || exit 1
+    [ -z "$PILOT_PROPOSAL_API_KEY$SLACK_BOT_TOKEN$SLACK_CLIENT_SECRET" ] || exit 1
+    echo "$GH_TOKEN"
+  `, { mode: 0o700 })
+  execFileSync(process.execPath, ['--input-type=module', '-e', `
+    import { githubRead } from './github-issue.js'
+    import assert from 'node:assert/strict'
+    globalThis.fetch = async (url, { headers }) => {
+      assert.equal(headers.Authorization, 'Bearer mock-token')
+      return Response.json({ number: 1 })
+    }
+    assert.deepEqual(await githubRead('https://github.com/example/private/issues/1'), { number: 1 })
+    assert.equal(process.env.PILOT_PROPOSAL_API_KEY, 'private')
+  `], { env: { PATH: bin, GH_TOKEN: 'mock-token', PILOT_PROPOSAL_API_KEY: 'private',
+    SLACK_BOT_TOKEN: 'private', SLACK_CLIENT_SECRET: 'private' } })
+})
