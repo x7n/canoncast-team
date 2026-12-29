@@ -83,7 +83,8 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   const sessions = new Map()
   // Only initialize an empty directory. Pin the Slack mapping across restarts.
   const binding = join(dir, 'pilot.json')
-  const notification = daily && reviewerNotification(provider, {
+  const notification = candidate => reviewerNotification(provider, {
+    previewFile: candidate ? 'candidate-preview.json' : undefined,
     checkWorkspace, notify, channel, user, dir, url: origin + path,
   })
   // Preserve the original Slack binding byte for byte, including on explicit slack.
@@ -104,8 +105,9 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
     throw error
   }
   const server = createServer(async (req, res) => {
+    const page = req.url === path || (daily && req.url === path + 'candidate/')
     res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('Referrer-Policy', req.url === path ? 'same-origin' : 'no-referrer')
+    res.setHeader('Referrer-Policy', page ? 'same-origin' : 'no-referrer')
     res.setHeader('Content-Security-Policy',
       "default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     function send(status, body = '', headers = {}) {
@@ -129,7 +131,7 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
       const session = sessions.get(key)
       const pendingLogin = !session && /^\d{13}\.[a-f0-9-]{36}$/.test(key) &&
         Number(key.split('.')[0]) > Date.now()
-      if (get && req.url === path && !session?.token) {
+      if (get && page && !session?.token) {
         const pending = pendingLogin ? key : Date.now() + lifetime + '.' + randomUUID()
         const state = bind('state', pending)
         const nonce = bind('nonce', pending)
@@ -158,7 +160,9 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
         return redirect(path, active)
       }
       if (!session?.token || session.expires <= Date.now() || !req.url.startsWith(path)) return deny()
-      const index = req.url.slice(path.length)
+      const candidate = daily && req.url.startsWith(path + 'candidate/')
+      const route = candidate ? path + 'candidate/' : path
+      const index = req.url.slice(route.length)
       if (get ? index : req.method !== 'POST' || req.headers.origin !== origin ||
           (!daily && (!/^(0|[1-9]\d*)$/.test(index) || !options[index]))) return deny()
       if (!identity(await api('openid.connect.userInfo', session.token), session.actor) ||
@@ -167,8 +171,8 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
       if (!view) return deny()
       if (!isDeepStrictEqual(view.request, request)) return send(409)
       if (daily) return await actions.handle({
-        operator: session.actor === operator, get, action: index, view, send, redirect, path,
-        notification, active: () => session.expires > Date.now(),
+        operator: session.actor === operator, get, action: index, view, send, redirect, path: route, candidate,
+        notification: notification(candidate), active: () => session.expires > Date.now(),
       })
       if (get) return send(200, card(view, view.status === 'resumed' ? briefStatus(dir, view) : undefined, input), { 'Content-Type': 'text/html; charset=utf-8' })
       const result = gate.resolve({ version, runId, decisionId, revision, option: options[index] }, reviewer)

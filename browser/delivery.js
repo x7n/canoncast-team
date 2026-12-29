@@ -1,5 +1,6 @@
 import { fixtureProposal, proposalVerb } from '../run-review.js'
-import { plan, draftRevision } from '../delivery.js'
+import { startAction } from '../follow-up.js'
+import { checklist, verdictToken, draftRevision } from '../delivery.js'
 import { escape } from './views.js'
 
 export function elapsed(start, end) {
@@ -10,7 +11,7 @@ export function elapsed(start, end) {
 
 export function deliveryView(events, result, operator) {
   const { pinned, claimed, confirmed, decided, dispatch, completed, verified } = events
-  const { provider, evidence } = JSON.parse(pinned.detail)
+  const { provider, evidence, plan } = JSON.parse(pinned.detail)
   const receipt = completed && JSON.parse(completed.detail)
   const matches = receipt && result?.status === 'completed' && receipt.revision === draftRevision(result.draft)
   const verdict = matches && verified ? (JSON.parse(verified.detail).verdict === 'accept'
@@ -54,9 +55,12 @@ export function deliveryView(events, result, operator) {
   if (completed && !verified && !matches) waits.push('Reviewer verification · unavailable (check evidence)')
   const controls = matches && !verified && !operator ?
     `<h3>Does this draft match the issue and selected scope?</h3>
+     ${plan.checklists ? `<article><b>Verification checklist · ${plan.checklists.verdict}</b>
+       <ol>${checklist.map(item => '<li>' + item + '</li>').join('')}</ol>
+       Scope · ${escape(decided.detail)}<br>Source · <a href="#issue">${escape(evidence[0].id)} @ ${escape(evidence[0].revision)}</a></article>` : ''}
      <p>Record one final verdict. Rework requires a new run.</p>
-     <form method="post" action="./accept-${receipt.revision}"><button>Accept draft</button></form>
-     <form method="post" action="./rework-${receipt.revision}"><button>Request rework</button></form>` : ''
+     <form method="post" action="./accept-${verdictToken(events)}"><button>Accept draft</button></form>
+     <form method="post" action="./rework-${verdictToken(events)}"><button>Request rework</button></form>` : ''
   return { unavailable: receipt && !matches, verdict, controls, html: `<section aria-label="Delivery">
     <small>Delivery · ${plan.version} · ${escape(provider)}</small>
     <h2>Plan and progress</h2>
@@ -92,4 +96,44 @@ export function runReview(state, provider) {
     <br>Draft · ${escape(evidence.outcome.revision)}</p>
     <h3>Observed intervals</h3><ul>${waits}</ul><p>${evidence.unknown}</p>
     <p>The original plan stays pinned. Candidates require separate adoption.</p>${diff}</section>`
+}
+
+function measures(events, available) {
+  const { pinned, completed, verified, decided, dispatch } = events
+  const outcome = available && verified && JSON.parse(verified.detail).verdict
+  return [
+    escape(decided?.detail ?? 'unknown'),
+    escape(dispatch?.detail ?? 'unknown'),
+    escape(completed && available ? JSON.parse(completed.detail).model ?? 'unknown' : 'unknown'),
+    outcome ? elapsed(completed.at, verified.at) : 'unknown',
+    outcome === 'accept' ? elapsed(pinned.at, verified.at) : available ? 'No acceptance observed' : 'unknown',
+    outcome ? outcome === 'accept' ? '0' : '1' : 'unknown',
+    outcome ? outcome === 'accept' ? 'Accepted' : 'Rework requested' : available ? 'Pending' : 'Evidence unavailable',
+  ]
+}
+
+export function comparison(base, approval, child, job, onChild, baselineAvailable = true) {
+  const title = escape(approval.candidate.version)
+  if (!child) return `<section><h2>Approved candidate</h2>
+    <p>${title} · ${approval.candidate.checklists.verdict}</p>
+    <p>Reuse this issue revision with a fresh decision. Notification and dispatch remain separate operator actions.</p>
+    <form method="post" action="./${startAction(approval)}"><button>Start follow-up</button></form></section>`
+  const available = !child.completed || (job?.status === 'completed' &&
+    draftRevision(job.draft) === JSON.parse(child.completed.detail).revision)
+  const left = measures(base, baselineAvailable)
+  const right = measures(child, available)
+  const rows = ['Scope', 'Runner', 'Reported model', 'Verification wait', 'Time to acceptance', 'Rework requests', 'Outcome']
+    .map((label, i) => `<tr><th scope="row">${label}</th><td>${left[i]}</td><td>${right[i]}</td></tr>`).join('')
+  const differences = ['scope', 'runner', 'reported model'].filter((_, i) =>
+    left[i] !== right[i] || left[i] === 'unknown')
+  return `<section aria-label="Delivery comparison">
+    <small>Preliminary · One run per arm</small><h2>Baseline and follow-up</h2>
+    <a href="${onChild ? '../' : './candidate/'}">Open ${onChild ? 'baseline' : 'follow-up'}</a>
+    <table><thead><tr><th>Observed</th><th>Baseline</th><th>Candidate</th></tr></thead><tbody>${rows}</tbody></table>
+    <p>${differences.length ? 'Different or unknown ' + differences.join(', ') + '. ' : ''}
+    Timing includes human delays. These observations cannot establish cause. Adoption requires a separate human decision.</p>
+    <details><summary>Run lineage and measurement</summary><p>Baseline · ${escape(base.pinned.run)}
+      <br>Follow-up · ${escape(child.pinned.run)}<br>Candidate · ${title}</p>
+      Verification wait runs from observed completion to verdict. Time to acceptance starts at pinning.
+      Rework counts final requests per run. Missing or reversed timestamps yield unknown intervals.</details></section>`
 }

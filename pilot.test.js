@@ -259,7 +259,7 @@ async function dailySetup(t, runner, dir, data, provider, notification, selector
     assert.equal(response.status, 303)
     return (action = '', from = origin) => {
       mock.sub = mock[user] = actor
-      return visit(path + action, response.cookie, action && from)
+      return visit(path + action, response.cookie, action.endsWith('/') ? undefined : action && from)
     }
   }
   return { operator: await login('UOP'), reviewer: await login('UTEST'), messages, mock, path, dir: root, server }
@@ -820,4 +820,145 @@ test('Run Review binds offline requests to fixture mode across restarts', async 
   assert.match((await changed.reviewer()).body, /Request model proposal/)
   assert.equal((await changed.reviewer(request)).status, 409)
   assert.equal(calls, 0)
+})
+
+test('approved follow-up rehearses a matched pair with separate claims and bound verdicts', async t => {
+  const jobs = []
+  const runner = (job, cwd, fd, prompt) => {
+    jobs.push({ job, cwd, prompt })
+    writeSync(fd, '{"type":"thread.started","thread_id":"sample"}\n' +
+      '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Same draft"}}\n' +
+      '{"type":"turn.completed","model":"mock-v1"}\n')
+  }
+  const open = dir => dailySetup(t, runner, dir, catalog, 'github', 'preview', 'offerbound-17')
+  const first = await open()
+  const db = new DatabaseSync(join(first.dir, 'decision.sqlite'))
+  t.after(() => db.close())
+  const action = async (actor, verb, prefix = '') =>
+    (await actor(prefix)).body.match(new RegExp(verb + '-[a-f0-9]{64}'))[0]
+  const scope = 'approval-publication'
+  const child = 'candidate/'
+  const stale = 'followup-' + '0'.repeat(64)
+  assert.equal((await first.operator(child)).status, 403)
+  assert.equal((await first.operator(stale)).status, 409)
+  await first.operator('notify')
+  await first.reviewer(scope)
+  await first.operator('start')
+  const accept = await action(first.reviewer, 'accept')
+  await first.reviewer(accept)
+  // Simulate a historic v1 baseline and fixed observation intervals.
+  db.exec(`UPDATE delivery_events SET at=1700000000000 WHERE kind NOT IN ('verified','proposed','reviewed');
+    UPDATE delivery_events SET detail=json_remove(detail,'$.binding'),
+    at=(SELECT at FROM delivery_events WHERE kind='completed')+720000 WHERE kind='verified'`)
+  await first.reviewer(await action(first.reviewer, 'review-propose-offline'))
+  await first.reviewer(await action(first.reviewer, 'review-approve'))
+  const start = await action(first.operator, 'followup')
+  assert.equal((await first.reviewer(start)).status, 403)
+  assert.equal((await first.operator(start, 'https://other.example')).status, 403)
+  assert.equal((await first.operator(stale)).status, 409)
+  const file = join(jobs[0].cwd, 'events.jsonl')
+  const receipt = readFileSync(file)
+  writeFileSync(file, '')
+  assert.equal((await first.operator(start)).status, 409)
+  writeFileSync(file, receipt)
+  db.exec("CREATE TRIGGER failpin BEFORE INSERT ON delivery_events WHEN new.kind='pinned' BEGIN SELECT RAISE(ABORT,'test'); END")
+  assert.equal((await first.operator(start)).status, 503)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM decision_runs').get().n, 1)
+  db.exec('DROP TRIGGER failpin')
+  for (const response of await Promise.all([first.operator(start), first.operator(start)]))
+    assert.equal(response.location, first.path + child)
+  assert.equal((await first.reviewer(child)).status, 403)
+  assert.equal((await first.operator(child + 'start')).status, 409)
+  first.server.close()
+  const next = await open(first.dir)
+  assert.equal((await next.operator(start)).location, next.path + child)
+  assert.equal(db.prepare('SELECT count(*) AS n FROM decision_runs').get().n, 2)
+  assert.equal(jobs.length, 1)
+  writeFileSync(file, '')
+  const locked = (await next.operator(child)).body
+  assert.match(locked, /Read only/)
+  assert.doesNotMatch(locked, /<form/)
+  assert.equal((await next.operator(child + 'notify')).status, 409)
+  writeFileSync(file, receipt)
+  assert.equal((await next.operator(child)).policy, 'same-origin')
+  assert.equal((await next.operator(child + 'notify', 'null')).status, 403)
+  assert.equal((await next.operator(child + 'notify')).status, 303)
+  assert.equal((await next.operator(child + 'notify')).status, 409)
+  assert.equal((await next.reviewer(child + scope)).status, 303)
+  assert.equal((await next.operator(child + 'start')).status, 303)
+  assert.equal((await next.operator(child + 'start')).status, 409)
+  assert.equal(jobs.length, 2)
+  assert.notEqual(jobs[0].cwd, jobs[1].cwd)
+  assert.equal(jobs[0].prompt, jobs[1].prompt)
+  const draft = (await next.reviewer(child)).body
+  assert.match(draft, /Verification checklist · scope-and-source\/v1/)
+  assert.match(draft, /Compare the draft with the selected scope/)
+  assert.equal((await next.reviewer(child + accept)).status, 409)
+  const verdict = await action(next.reviewer, 'accept', child)
+  assert.equal((await next.operator(child + verdict)).status, 403)
+  assert.equal((await next.reviewer(child + verdict)).status, 303)
+  assert.equal((await next.reviewer(child + verdict)).status, 409)
+  const id = db.prepare("SELECT detail FROM delivery_events WHERE kind='followup'").get().detail
+  const record = db.prepare("SELECT detail FROM delivery_events WHERE run=? AND kind='verified'").get(id)
+  const { binding } = JSON.parse(record.detail)
+  assert.equal(binding.run, id)
+  assert.equal(binding.checklist, 'scope-and-source/v1')
+  assert.equal(binding.plan.length, 64)
+  assert.equal(binding.checklistRevision.length, 64)
+  const change = sql => db.prepare('UPDATE delivery_events SET ' + sql + " WHERE run=? AND kind='verified'").run(id)
+  db.prepare("UPDATE delivery_events SET at=1700001000000 WHERE run=?").run(id)
+  change('at=NULL')
+  assert.match((await next.operator()).body, /Verification wait<\/th><td>12 min 0 s<\/td><td>unknown/)
+  change("at=(SELECT at FROM delivery_events AS e WHERE e.run=delivery_events.run AND e.kind='completed')+480000")
+  next.server.close()
+  const last = await open(first.dir)
+  const page = (await last.reviewer(child)).body
+  assert.match(page, /Preliminary · One run per arm/)
+  assert.match(page, /12 min 0 s<\/td><td>8 min 0 s/)
+  assert.match(page, /Time to acceptance<\/th><td>12 min 0 s<\/td><td>8 min 0 s/)
+  assert.match(page, /mock-v1<\/td><td>mock-v1/)
+  assert.match(page, /Accepted<\/td><td>Accepted/)
+  assert.match(page, /Rework requests<\/th><td>0<\/td><td>0/)
+  assert.doesNotMatch(page, /Run Review|Start follow-up/)
+  assert.deepEqual([...first.messages, ...next.messages, ...last.messages], [])
+  writeFileSync(file, '')
+  assert.match((await last.operator()).body, /Original draft unavailable/)
+  assert.match((await last.reviewer(child)).body, /Evidence unavailable<\/td><td>Accepted/)
+  last.server.close()
+  const recovered = await open(first.dir)
+  assert.match((await recovered.operator()).body, /Verification wait<\/th><td>unknown<\/td><td>8 min 0 s/)
+  assert.match((await recovered.reviewer(child)).body, /Draft accepted/)
+  assert.equal((await recovered.operator(start)).status, 409)
+  assert.equal(jobs.length, 2)
+  change("detail=json_set(detail,'$.binding.checklistRevision','stale')")
+  assert.equal((await recovered.operator(child)).status, 503)
+  recovered.server.close()
+  await assert.rejects(open(first.dir), /Inconsistent draft verification/)
+})
+
+test('approved follow-up rechecks baseline evidence after the mock workspace check', async t => {
+  let receipt
+  const runner = (job, cwd, fd) => {
+    receipt = join(cwd, 'events.jsonl')
+    writeSync(fd, '{"type":"thread.started","thread_id":"sample"}\n' +
+      '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"draft"}}\n' +
+      '{"type":"turn.completed"}\n')
+  }
+  const { operator, reviewer, messages, mock, dir } = await dailySetup(t, runner, undefined,
+    catalog, 'github', 'slack', 'offerbound-17', fixtureProposal)
+  await operator('notify')
+  await reviewer('approval-publication')
+  await operator('start')
+  for (const verb of ['accept', 'review-propose-offline', 'review-approve', 'followup']) {
+    const actor = verb === 'followup' ? operator : reviewer
+    const action = (await actor()).body.match(new RegExp(verb + '-[a-f0-9]{64}'))[0]
+    assert.equal((await actor(action)).status, 303)
+  }
+  assert.equal(messages.length, 1)
+  mock.onCheck = () => writeFileSync(receipt, '')
+  assert.equal((await operator('candidate/notify')).status, 409)
+  assert.equal(messages.length, 1)
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
+  t.after(() => db.close())
+  assert.equal(db.prepare("SELECT sent FROM notifications WHERE run=(SELECT detail FROM delivery_events WHERE kind='followup')").get().sent, -1)
 })

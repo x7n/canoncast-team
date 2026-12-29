@@ -37,12 +37,12 @@ export function initializeDelivery(db, request, provider) {
   db.exec('COMMIT')
 }
 
-export function history(db, request, provider, sent, choice, attempt) {
+export function history(db, request, provider, sent, choice, attempt, pin) {
   const { runId, evidence } = request
   const rows = db.prepare('SELECT * FROM delivery_events WHERE run=? ORDER BY rowid').all(runId)
   const events = Object.fromEntries(rows.map(row => [row.kind, row]))
   const { pinned, claimed, confirmed, decided, dispatch, completed, verified } = events
-  if (pinned?.detail !== JSON.stringify({ plan, provider, evidence }) ||
+  if (pinned?.detail !== JSON.stringify(pin ?? { plan, provider, evidence }) ||
       Boolean(claimed) !== (sent >= 0) || Boolean(confirmed) !== (sent === 1) ||
       decided?.detail !== choice || (choice && !claimed) ||
       dispatch?.attempt !== attempt || (dispatch && !choice) ||
@@ -52,7 +52,9 @@ export function history(db, request, provider, sent, choice, attempt) {
   const review = verified && JSON.parse(verified.detail)
   if ((completed && !/^[a-f0-9]{64}$/.test(result.revision)) ||
       (verified && (!completed || review.revision !== result.revision ||
-        !['accept', 'rework'].includes(review.verdict))))
+        !['accept', 'rework'].includes(review.verdict) ||
+        ((pin || review.binding !== undefined) &&
+         JSON.stringify(review.binding) !== JSON.stringify(binding(events))))))
     throw Error('Inconsistent draft verification')
   return events
 }
@@ -81,14 +83,37 @@ export function observe(db, runId, receipt, running = false) {
   } else if (!running) record.run(runId, 'uncertain', 'system', receipt.id, null, runId)
 }
 
-export function verify(db, runId, job, action) {
+// Historic baseline verdicts predate bindings. Every new form commits to the
+// exact run, graph, checklist text and completed attempt, even for equal drafts.
+export const checklist = [
+  'Compare the draft with the selected scope.',
+  'Check the draft against the pinned issue and revision.',
+]
+
+function binding({ pinned, completed }) {
+  const { plan } = JSON.parse(pinned.detail)
+  const version = plan.checklists?.verdict ?? null
+  return {
+    run: pinned.run, attempt: completed.attempt,
+    revision: JSON.parse(completed.detail).revision,
+    plan: draftRevision(plan), checklist: version, checklistRevision: version && draftRevision(checklist),
+  }
+}
+
+export function verdictToken(events) {
+  return draftRevision(binding(events))
+}
+
+export function verify(db, events, job, action) {
   const match = /^(accept|rework)-([a-f0-9]{64})$/.exec(action)
   if (!match) return 'unsupported'
-  const [, verdict, revision] = match
-  if (job?.status !== 'completed' || revision !== draftRevision(job.draft))
+  const [, verdict, token] = match
+  if (!events.completed || job?.status !== 'completed' || token !== verdictToken(events))
     return 'conflict'
+  const revision = draftRevision(job.draft)
+  const runId = events.pinned.run
   return db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,attempt,detail)
     SELECT run,'verdict','verified','reviewer',attempt,? FROM delivery_events
     WHERE run=? AND kind='completed' AND attempt=? AND json_extract(detail,'$.revision')=?
-    ON CONFLICT(run,kind) DO NOTHING`).run(JSON.stringify({ verdict, revision }), runId, job.id, revision).changes ? 'saved' : 'conflict'
+    ON CONFLICT(run,kind) DO NOTHING`).run(JSON.stringify({ verdict, revision, binding: binding(events) }), runId, job.id, revision).changes ? 'saved' : 'conflict'
 }

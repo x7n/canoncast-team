@@ -58,3 +58,6 @@ details li { margin-bottom:10px }
   .flow { display:grid; grid-template-columns:100% }
   .flow div + div::before { content:'↓ ' }
 }
+[aria-label="Delivery comparison"] table { width:100%; table-layout:fixed; border-collapse:collapse; margin:14px 0; text-align:left; font-size:14px }
+[aria-label="Delivery comparison"] :is(th,td) { padding:8px 5px; border-bottom:1px solid #dde4df }
+[aria-label="Delivery comparison"] thead { background:#eff6f1 }

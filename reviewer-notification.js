@@ -3,16 +3,16 @@ import { join } from 'node:path'
 
 // check() must be safe to repeat. deliver() runs only after the durable
 // claim and must throw on any uncertain outcome. Never pass issue data.
-export function reviewerNotification(provider, { checkWorkspace, notify, channel, user, dir, url }) {
+export function reviewerNotification(provider, { checkWorkspace, notify, channel, user, dir, url, previewFile = 'reviewer-preview.json' }) {
   const summary = 'Decision waiting.'
   if (provider === 'preview') return {
     destination: 'Local preview · Reviewer ' + user,
     button: 'Save local preview',
     confirmed: 'Local preview saved. Share the sign-in link privately with the reviewer.',
-    uncertain: 'Preview write uncertain. Check reviewer-preview.json. Do not retry.',
+    uncertain: `Preview write uncertain. Check ${previewFile}. Do not retry.`,
     check() {},
     deliver() {
-      writeFileSync(join(dir, 'reviewer-preview.json'), JSON.stringify({ summary, url }) + '\n',
+      writeFileSync(join(dir, previewFile), JSON.stringify({ summary, url }) + '\n',
         { flag: 'wx', mode: 0o600, flush: true })
     },
   }
