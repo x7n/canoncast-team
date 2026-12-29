@@ -101,7 +101,7 @@ export function runReview(state, provider) {
     <p>The original plan stays pinned. Candidates require separate adoption.</p>${diff}</section>`
 }
 
-function measures(events, available) {
+export function measures(events, available) {
   const { pinned, completed, verified, decided, dispatch } = events
   const outcome = available && verified && JSON.parse(verified.detail).verdict
   return [
