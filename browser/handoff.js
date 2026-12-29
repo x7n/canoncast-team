@@ -1,4 +1,4 @@
-import { teamDecision, teamPrompt } from '../team-issue.js'
+import { teamPrompt } from '../team-issue.js'
 import { createServer } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -14,7 +14,7 @@ const reviewer = 'participant'
 
 export function render(role, snapshot, notified, choice, result, live, notification, team = false, delivery) {
   const heading = team ? escape(snapshot.html_url) : 'Offerbound #27'
-  const decisionSpec = team ? teamDecision : { question, options, names, row }
+  const decisionSpec = team || { question, options, names, row }
   const { question: ask, options: choices, names: labels, row: preview } = decisionSpec
   const operator = role === 'operator'
   const button = (action, label) =>

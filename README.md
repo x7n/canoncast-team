@@ -218,3 +218,15 @@ illustrates how to locate a wait in a test, without attributing it to a person.
 Preview alone does **not** disable live dispatch or Slack identity checks.
 Real M1 acceptance still needs an authorized internal delivery and a teammate
 who can explain a measured delay or rework from that record.
+
+For Offerbound #17 only, the optional `offerbound-17` pilot selector uses
+the same authenticated setup and GitHub intake with
+`PILOT_ISSUE_URL=https://github.com/x7n/offerbound/issues/17`. Use a fresh
+directory and keep the selector on restart. The reviewer chooses which
+acceptance slice to draft first. Both remain required. The ledger records
+`approval-publication` for maintainer approval and explicit publication or
+`stale-history` for stale proposal handling and version history. The operator
+can explicitly dispatch one draft of three criteria, capped by the prompt at
+180 words. The standard `team-issue` selector retains criteria versus risks,
+including on #17. Run the mock checks with
+`node --test --test-name-pattern='Offerbound 17' pilot.test.js`.

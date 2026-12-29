@@ -1,6 +1,6 @@
 import { initializeDelivery, history, observe, claimAttempt, verify } from '../delivery.js'
 import { deliveryView } from './delivery.js'
-import { teamDecision } from '../team-issue.js'
+import { catalogPriority } from '../team-issue.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -11,7 +11,7 @@ import { options } from './views.js'
 import { question, render } from './handoff.js'
 
 // Reuse the exact reviewed snapshot and link even if the provider is unavailable.
-export async function dailyInput(dir, read, source) {
+export async function dailyInput(dir, read, source, decision) {
   const file = join(dir, 'pilot.json')
   const saved = existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).input
   const team = source !== undefined
@@ -20,9 +20,9 @@ export async function dailyInput(dir, read, source) {
   const evidence = team ? context.evidence : { id: 'x7n.offerbound.27', revision: snapshot.updated_at.replaceAll(':', '-') }
   const runId = saved ? saved.request.runId : randomUUID()
   if (!/^[0-9a-f-]{36}$/.test(runId)) throw Error('Invalid run')
-  const input = { snapshot, request: { version: 1, runId, decisionId: team ? 'draft' : 'mobile', revision: 1,
-    reviewer: 'participant', question: team ? teamDecision.question : question,
-    options: team ? teamDecision.options : options,
+  const input = { snapshot, request: { version: 1, runId, decisionId: decision?.id ?? 'mobile', revision: 1,
+    reviewer: 'participant', question: decision?.question ?? question,
+    options: decision?.options ?? options,
     evidence: [evidence] } }
   if (saved) {
     // Validate before DecisionGate or any schema initializer can recreate lost state.
@@ -40,18 +40,20 @@ export async function dailyInput(dir, read, source) {
   return input
 }
 
-export function dailyActions(dir, input, gate, runner, delivery, fresh, provider) {
+export function dailyActions(dir, input, gate, runner, delivery, fresh, provider, decision) {
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS notifications(run TEXT PRIMARY KEY, sent INTEGER NOT NULL) STRICT`)
   const { runId, version, decisionId, revision, reviewer } = input.request
-  const team = decisionId === 'draft'
-  const run = runner === undefined ? (team ? runTeam.bind(null, input.snapshot) : runLayout) : runner
+  const run = decision && (!runner || decision === catalogPriority)
+    ? (job, cwd, fd) => runTeam(input.snapshot, job, cwd, fd, runner)
+    : runner ?? runLayout
   const live = runner === undefined || runner === runLayout
   initializeJobs(db)
   db.prepare('INSERT OR IGNORE INTO notifications VALUES (?, -1)').run(runId)
   try {
     if (delivery && fresh) initializeDelivery(db, input.request, provider)
+    if (decision === catalogPriority && !delivery) throw Error('Missing priority ledger')
     if (delivery) history(db, runId)
   } catch (error) {
     db.close()
@@ -67,13 +69,19 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
       const notice = record.sent === -1 ? undefined : record
       if (!operator && !notice) return send(403)
       const choice = view.resolution?.option
+      if (decision === catalogPriority) {
+        const events = history(db, runId)
+        if (events.decided?.detail !== choice ||
+            JSON.stringify(JSON.parse(events.pinned.detail).evidence) !== JSON.stringify(input.request.evidence))
+          return send(409)
+      }
       const job = choice && briefStatus(dir, view, delivery)
       if (delivery) observe(db, runId, job, running)
       if (get) {
         if (action) return send(404)
         const result = running && job?.status !== 'completed' ? { ...job, status: 'running' } : job
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
-          result, live, notification, team, delivery && deliveryView(history(db, runId), result, operator)), { 'Content-Type': 'text/html; charset=utf-8' })
+          result, live, notification, decision, delivery && deliveryView(history(db, runId), result, operator)), { 'Content-Type': 'text/html; charset=utf-8' })
       }
       if (operator && action === 'notify') {
         if (notice) return send(409)

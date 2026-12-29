@@ -144,8 +144,8 @@ export async function dispatchResolved(dir, view, run, prompt, onClaim) {
 }
 
 // Never accept caller-supplied prompt text on the browser path.
-export function runTeam(snapshot, job, cwd, fd) {
-  return launch(job, cwd, fd, teamPrompt(job.option, snapshot))
+export function runTeam(snapshot, job, cwd, fd, runner = launch) {
+  return runner(job, cwd, fd, teamPrompt(job.option, snapshot))
 }
 
 export function runLayout(job, cwd, fd) {

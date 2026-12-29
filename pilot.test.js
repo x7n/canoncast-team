@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { issue, promptFor } from './layout.js'
 import { briefStatus, dispatch, runLayout } from './dispatch.js'
-import { teamPrompt, issueEndpoint, pinTeamIssue } from './team-issue.js'
+import { catalogURL, teamPrompt, issueEndpoint, pinTeamIssue } from './team-issue.js'
 import { pilot } from './pilot.js'
 
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
@@ -237,8 +237,8 @@ for (const [index, option, title, fact, excluded] of [
   })
 }
 
-async function dailySetup(t, runner, dir, data, provider, notification) {
-  const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, data ? 'team-issue' : 'offerbound-27', {
+async function dailySetup(t, runner, dir, data, provider, notification, selector = 'team-issue') {
+  const { mock, path, visit, messages, server, dir: root } = await setup(t, dir, data ? selector : 'offerbound-27', {
     runner, provider, notification, url: data?.html_url, read: url => {
       assert.notEqual(provider, 'fixture', 'fixture must not call GitHub')
       assert.ok(!dir, 'restart must use the pinned snapshot')
@@ -543,4 +543,86 @@ test('unavailable and reversed times remain unknown', () => {
   assert.equal(elapsed(0, undefined), 'unknown')
   assert.equal(elapsed(10, 9), 'unknown')
   assert.equal(elapsed(100, 100), '0 s')
+})
+
+const catalog = { ...data, html_url: catalogURL, number: 17 }
+const slices = {
+  'approval-publication': 'Maintainer approval and explicit publication',
+  'stale-history': 'Stale proposal handling and version history',
+}
+
+for (const [option, label] of Object.entries(slices)) {
+  test('Offerbound 17 pins and dispatches ' + option + ' after restart', async t => {
+    const calls = []
+    const runner = (job, cwd, fd, prompt) => calls.push({ job, prompt })
+    const open = dir => dailySetup(t, runner, dir, catalog, 'github', 'preview', 'offerbound-17')
+    const first = await open()
+    assert.equal((await first.reviewer(option)).status, 403)
+    assert.equal((await first.operator('notify')).status, 303)
+    const page = (await first.reviewer()).body
+    assert.match(page, /Both remain required/)
+    for (const text of Object.values(slices)) assert.ok(page.includes(text))
+    assert.equal((await first.operator(option)).status, 403)
+    for (const forged of ['criteria', 'risks', option + '-extra'])
+      assert.equal((await first.reviewer(forged)).status, 403)
+    assert.equal((await first.reviewer(option)).status, 303)
+    first.server.close()
+    await once(first.server, 'close')
+    await assert.rejects(dailySetup(t, runner, first.dir, catalog, 'github', 'preview'), /Original Daily Work/)
+    const next = await open(first.dir)
+    const other = Object.keys(slices).find(key => key !== option)
+    assert.equal((await next.reviewer(other)).status, 409)
+    const preview = (await next.operator()).body
+    assert.ok(preview.includes('Decision saved · ' + label))
+    assert.equal((await next.reviewer('start')).status, 403)
+    assert.equal((await next.operator('start')).status, 303)
+    assert.equal((await next.operator('start')).status, 409)
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].job.option, option)
+    const [instruction, payload] = calls[0].prompt.split('\n')
+    assert.match(instruction, /at most 180 words.*No tools.*three acceptance criteria only/)
+    assert.ok(instruction.endsWith(label + '.'))
+    assert.ok(!instruction.includes(slices[other]))
+    assert.ok(preview.includes(instruction))
+    assert.deepEqual(JSON.parse(payload), { title: catalog.title, body: catalog.body })
+    assert.deepEqual([...first.messages, ...next.messages], [])
+    const db = new DatabaseSync(join(first.dir, 'decision.sqlite'), { readOnly: true })
+    try {
+      assert.equal(db.prepare("SELECT detail FROM delivery_events WHERE kind='decided'").get().detail, option)
+      assert.equal(db.prepare('SELECT scope FROM brief_jobs').get().scope, option)
+    } finally { db.close() }
+  })
+}
+
+test('Offerbound 17 rejects wrong sources, altered pins and inconsistent choice evidence', async t => {
+  const runner = assert.fail
+  const open = dir => dailySetup(t, runner, dir, catalog, 'github', 'preview', 'offerbound-17')
+  await assert.rejects(pilot({ ...env, PILOT_ISSUE_URL: url }, undefined, null, 'offerbound-17'), /Offerbound #17/)
+  assert.throws(() => teamPrompt('stale-history', data), /Unexpected issue/)
+  const ordinary = await dailySetup(t, runner, undefined, catalog, 'github', 'preview')
+  await ordinary.operator('notify')
+  assert.match((await ordinary.reviewer()).body, /Three acceptance criteria/)
+  assert.equal((await ordinary.reviewer('stale-history')).status, 403)
+  const first = await open()
+  await first.operator('notify')
+  await first.reviewer('approval-publication')
+  const file = join(first.dir, 'pilot.json')
+  const original = readFileSync(file, 'utf8')
+  for (const mutate of [
+    input => { input.snapshot.body += 'changed' },
+    input => { input.request.options.reverse() },
+    input => { input.request.question = 'changed' },
+  ]) {
+    const binding = JSON.parse(original)
+    mutate(binding.input)
+    writeFileSync(file, JSON.stringify(binding))
+    await assert.rejects(open(first.dir))
+  }
+  writeFileSync(file, original)
+  const db = new DatabaseSync(join(first.dir, 'decision.sqlite'))
+  try {
+    db.prepare("UPDATE delivery_events SET detail='stale-history' WHERE kind='decided'").run()
+    assert.equal((await first.operator('start')).status, 409)
+    assert.equal(db.prepare('SELECT count(*) AS n FROM brief_jobs').get().n, 0)
+  } finally { db.close() }
 })
