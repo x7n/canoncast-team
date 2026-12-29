@@ -31,3 +31,13 @@ test('late, invalid or stale provider replies never write', async () => {
   assert.equal(await request(() => current, () => { current = undefined }, () => true), 409)
   await assert.rejects(request(() => state, () => '{}', () => true), /Invalid proposal/)
 })
+
+test('provider prose must survive ledger serialization and revalidation', () => {
+  const response = character => JSON.stringify({
+    ...valid, hypothesis: character.repeat(300), impact: character.repeat(300), uncertainty: character.repeat(300),
+  })
+  const malformed = response('x').replaceAll('x', '\ud800')
+  assert.throws(() => validate(malformed, evidence), /Invalid proposal/)
+  const accepted = validate(response('"'), evidence)
+  assert.deepEqual(validate(JSON.stringify(accepted), evidence), accepted)
+})

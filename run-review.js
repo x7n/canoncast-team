@@ -54,7 +54,7 @@ export function validate(text, evidence) {
   if (!isDeepStrictEqual(evidence.plan, plan) || !isDeepStrictEqual(p, allowed) ||
       !evidence.waits.some(w => w.id === 'W5' && w.ms !== null) ||
       [hypothesis, impact, uncertainty].some(s => typeof s !== 'string' || !s.trim() ||
-        s.length > 300 || /[\p{Cc}\p{Cf}]/u.test(s))) throw Error('Invalid proposal')
+        s.length > 300 || !s.isWellFormed() || /[\p{Cc}\p{Cf}]/u.test(s))) throw Error('Invalid proposal')
   return p
 }
 
