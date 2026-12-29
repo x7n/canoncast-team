@@ -248,8 +248,30 @@ to a labeled deterministic fixture. Without an adapter other runs show evidence 
 The only edit adds a scope and source checklist to Verify. The SQLite
 `delivery_events` ledger stores the snapshot and proposal in `proposed` and the
 reviewer decision with an optional full candidate plan in `reviewed`.
-No runner reads candidates. Adoption for a subsequent run is separate.
+Approval alone leaves the current plan and future defaults unchanged.
 With the same Node and CORE_DIR setup as above, rehearse both outcomes locally
 with `node --test --test-name-pattern='Run Review' pilot.test.js`. This uses
 mock authentication, synthetic Offerbound #17 data, a 12-minute verification
 interval of unknown cause and no external services.
+
+### Compare an approved candidate
+
+1. On the original Daily Work page the operator chooses **Start follow-up**.
+   This pins the approved plan, checklist and same issue revision for one new
+   run. Repeated submissions open the same follow-up. The original run
+   remains accessible through **Open baseline**.
+2. The operator initiates a fresh handoff. Use the existing sign-in link
+   and **Open follow-up** after notification. Local preview writes
+   `candidate-preview.json` alongside the baseline preview.
+3. The reviewer chooses scope again. The operator starts the draft separately.
+   The reviewer checks the scope and source before accepting or requesting
+   rework. Each new verdict binds the run, attempt, draft, plan and checklist.
+4. Both pages compare observed waits and outcomes. One pair is preliminary.
+   Scope, model or runner may differ, and restart can delay observation.
+   No result promotes the plan. Rework remains a terminal verdict.
+
+With built core, run `node --test --test-name-pattern='approved follow-up' pilot.test.js`
+for the offline walkthrough. It uses mock identities, synthetic #17, local
+preview, a simulated proposal, matching scope, identical mock runner and
+reported model, and synthetic 12- and 8-minute intervals. These are test
+inputs. They provide no evidence of improvement.

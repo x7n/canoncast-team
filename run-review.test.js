@@ -41,3 +41,26 @@ test('provider prose must survive ledger serialization and revalidation', () => 
   const accepted = validate(response('"'), evidence)
   assert.deepEqual(validate(JSON.stringify(accepted), evidence), accepted)
 })
+
+test('verification changes with run, draft, graph and checklist and compares rework explicitly', async () => {
+  const { verdictToken, draftRevision } = await import('./delivery.js')
+  const { comparison } = await import('./browser/delivery.js')
+  const candidate = { ...plan, version: 'candidate', checklists: { verdict: 'scope-and-source/v1' } }
+  const events = (run, pinned, draft) => ({
+    pinned: { run, at: 1000, detail: JSON.stringify({ plan: pinned }) },
+    completed: { attempt: 'job', at: 2000, detail: JSON.stringify({ revision: draftRevision(draft) }) },
+    verified: { at: 1000, detail: JSON.stringify({ verdict: 'rework' }) },
+  })
+  const child = events('b', candidate, 'same')
+  for (const other of [
+    events('a', candidate, 'same'), events('b', candidate, 'different'),
+    events('b', { ...candidate, strategy: 'other' }, 'same'),
+    events('b', { ...candidate, checklists: { verdict: 'other' } }, 'same'),
+  ]) assert.notEqual(verdictToken(child), verdictToken(other))
+  const html = comparison(events('a', plan, 'same'), { candidate }, child,
+    { status: 'completed', draft: 'same' }, true)
+  assert.match(html, /Verification wait<\/th><td>unknown<\/td><td>unknown/)
+  assert.match(html, /Rework requests<\/th><td>1<\/td><td>1/)
+  assert.match(html, /No acceptance observed/)
+  assert.match(html, /Different or unknown scope, runner, reported model/)
+})
