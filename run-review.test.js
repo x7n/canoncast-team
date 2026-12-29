@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { plan } from './delivery.js'
-import { fixtureProposal, validate, reviewAction } from './run-review.js'
+import { fixtureProposal, proposalVerb, validate, reviewAction } from './run-review.js'
 
 const evidence = { plan, waits: [{ id: 'W5', ms: 720000 }] }
 const valid = JSON.parse(fixtureProposal(evidence))
@@ -25,7 +25,7 @@ test('only a bounded checklist change against the exact snapshot is valid', () =
 test('late, invalid or stale provider replies never write', async () => {
   const state = { evidence, measurable: true, id: valid.snapshot }
   const request = (read, provide, active) => reviewAction({ prepare: assert.fail },
-    'review-propose-' + state.id, read, provide, active)
+    'review-' + proposalVerb(provide) + '-' + state.id, read, provide, active)
   assert.equal(await request(() => state, fixtureProposal, () => false), 403)
   let current = state
   assert.equal(await request(() => current, () => { current = undefined }, () => true), 409)

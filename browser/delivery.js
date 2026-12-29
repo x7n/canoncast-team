@@ -1,3 +1,4 @@
+import { fixtureProposal, proposalVerb } from '../run-review.js'
 import { plan, draftRevision } from '../delivery.js'
 import { escape } from './views.js'
 
@@ -67,7 +68,7 @@ export function deliveryView(events, result, operator) {
     </details></section>` }
 }
 
-export function runReview(state, provider, fixture) {
+export function runReview(state, provider) {
   if (!state) return ''
   const { evidence, proposal, decision, id } = state
   const button = (verb, label) =>
@@ -84,7 +85,7 @@ export function runReview(state, provider, fixture) {
       escape(decision.candidate.version) : 'Reviewer rejected · No candidate created')
     : button('approve', 'Approve candidate') + button('reject', 'Reject proposal')}`
     : !state.measurable ? 'Verification interval unknown. Proposal unavailable.'
-    : !provider ? 'Proposal provider unavailable' : button('propose', fixture ? 'Request offline fixture' : 'Request model proposal')
+    : !provider ? 'Proposal provider unavailable' : button(proposalVerb(provider), provider === fixtureProposal ? 'Request offline fixture' : 'Request model proposal')
   return `<section aria-label="Run Review"><h2>Run Review</h2>
     <p>${escape(evidence.plan.version)} · ${escape(evidence.scope)} · ${escape(evidence.outcome.verdict)}
     <br>${evidence.sources.map(s => escape(s.id) + ' @ ' + escape(s.revision)).join(', ')}

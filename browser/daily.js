@@ -42,7 +42,6 @@ export async function dailyInput(dir, read, source, decision) {
 }
 
 export function dailyActions(dir, input, gate, runner, delivery, fresh, provider, decision, propose) {
-  const provide = propose ?? (provider === 'preview' && runner ? fixtureProposal : undefined)
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS notifications(run TEXT PRIMARY KEY, sent INTEGER NOT NULL) STRICT`)
@@ -51,6 +50,7 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
     ? (job, cwd, fd) => runTeam(input.snapshot, job, cwd, fd, runner)
     : runner ?? runLayout
   const live = runner === undefined || runner === runLayout
+  const provide = propose ?? (provider === 'preview' && !live ? fixtureProposal : undefined)
   initializeJobs(db)
   db.prepare('INSERT OR IGNORE INTO notifications VALUES (?, -1)').run(runId)
   function checkedHistory(view, sent) {
@@ -105,7 +105,7 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
         const events = delivery && checkedHistory(view, record.sent)
         const progress = events && deliveryView(events, result, operator)
         if (events && !operator && progress.verdict)
-          progress.html += runReview(reviewState(events, result), provide, provide === fixtureProposal)
+          progress.html += runReview(reviewState(events, result), provide)
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
           result, live, notification, decision, progress), { 'Content-Type': 'text/html; charset=utf-8' })
       }

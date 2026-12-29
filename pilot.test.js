@@ -742,7 +742,7 @@ for (const choice of ['approve', 'reject']) {
     await first.operator('start')
     const draft = (await first.reviewer()).body
     assert.doesNotMatch(draft, /Run Review/)
-    assert.equal((await first.reviewer('review-propose-' + '0'.repeat(64))).status, 409)
+    assert.equal((await first.reviewer('review-propose-offline-' + '0'.repeat(64))).status, 409)
     const verdict = choice === 'approve' ? 'accept' : 'rework'
     assert.equal((await first.reviewer(draft.match(new RegExp(verdict + '-[a-f0-9]{64}'))[0])).status, 303)
     const db = new DatabaseSync(join(first.dir, 'decision.sqlite'))
@@ -758,7 +758,7 @@ for (const choice of ['approve', 'reject']) {
     assert.match(page, /W5 · Reviewer verification · 12 min 0 s/)
     assert.match(page, /Cause of delay.*unknown/)
     assert.doesNotMatch((await first.operator()).body, /Run Review/)
-    const request = page.match(/review-propose-[a-f0-9]{64}/)[0]
+    const request = page.match(/review-propose-(?:offline|model)-[a-f0-9]{64}/)[0]
     assert.equal((await first.operator(request)).status, 403)
     assert.equal((await first.reviewer(request)).status, 303)
     assert.equal((await first.reviewer(request)).status, 409)
@@ -793,3 +793,31 @@ for (const choice of ['approve', 'reject']) {
     assert.deepEqual([...first.messages, ...next.messages, ...last.messages], [])
   })
 }
+
+test('Run Review binds offline requests to fixture mode across restarts', async t => {
+  const mock = (job, cwd, fd) => writeSync(fd,
+    '{"type":"thread.started","thread_id":"sample"}\n' +
+    '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"draft"}}\n' +
+    '{"type":"turn.completed"}\n')
+  const open = (runner, dir, propose) =>
+    dailySetup(t, runner, dir, undefined, undefined, 'preview', 'offerbound-27', propose)
+  const first = await open(mock)
+  await first.operator('notify')
+  await first.reviewer('application')
+  await first.operator('start')
+  const draft = (await first.reviewer()).body
+  await first.reviewer(draft.match(/accept-[a-f0-9]{64}/)[0])
+  const request = (await first.reviewer()).body.match(/review-propose-offline-[a-f0-9]{64}/)[0]
+  first.server.close()
+
+  const live = await open(runLayout, first.dir)
+  assert.match((await live.reviewer()).body, /Proposal provider unavailable/)
+  assert.equal((await live.reviewer(request)).status, 409)
+  live.server.close()
+
+  let calls = 0
+  const changed = await open(mock, first.dir, () => { calls++ })
+  assert.match((await changed.reviewer()).body, /Request model proposal/)
+  assert.equal((await changed.reviewer(request)).status, 409)
+  assert.equal(calls, 0)
+})

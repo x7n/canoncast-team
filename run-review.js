@@ -90,6 +90,11 @@ export function reviewState(events, job) {
   return state
 }
 
+// An offline form must never authorize a model call after a configuration change.
+export function proposalVerb(provide) {
+  return provide === fixtureProposal ? 'propose-offline' : 'propose-model'
+}
+
 // The ledger primary key permits one proposal and one terminal decision per run.
 // Approval and the complete candidate are a single atomic insert.
 export async function reviewAction(db, action, read, provide, active) {
@@ -97,7 +102,7 @@ export async function reviewAction(db, action, read, provide, active) {
   if (!state?.measurable || state.decision) return 409
   const { evidence, proposal, id } = state
   let kind, detail
-  if (!proposal && action === 'review-propose-' + id && provide) {
+  if (!proposal && provide && action === 'review-' + proposalVerb(provide) + '-' + id) {
     kind = 'proposed'
     const response = await provide(structuredClone(evidence), {
       base: plan.version, snapshot: id, edit: { ...edit }, evidence: ['W5'], guardrails: [...guardrails],
