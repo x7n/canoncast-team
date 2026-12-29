@@ -935,3 +935,30 @@ test('approved follow-up rehearses a matched pair with separate claims and bound
   recovered.server.close()
   await assert.rejects(open(first.dir), /Inconsistent draft verification/)
 })
+
+test('approved follow-up rechecks baseline evidence after the mock workspace check', async t => {
+  let receipt
+  const runner = (job, cwd, fd) => {
+    receipt = join(cwd, 'events.jsonl')
+    writeSync(fd, '{"type":"thread.started","thread_id":"sample"}\n' +
+      '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"draft"}}\n' +
+      '{"type":"turn.completed"}\n')
+  }
+  const { operator, reviewer, messages, mock, dir } = await dailySetup(t, runner, undefined,
+    catalog, 'github', 'slack', 'offerbound-17', fixtureProposal)
+  await operator('notify')
+  await reviewer('approval-publication')
+  await operator('start')
+  for (const verb of ['accept', 'review-propose-offline', 'review-approve', 'followup']) {
+    const actor = verb === 'followup' ? operator : reviewer
+    const action = (await actor()).body.match(new RegExp(verb + '-[a-f0-9]{64}'))[0]
+    assert.equal((await actor(action)).status, 303)
+  }
+  assert.equal(messages.length, 1)
+  mock.onCheck = () => writeFileSync(receipt, '')
+  assert.equal((await operator('candidate/notify')).status, 409)
+  assert.equal(messages.length, 1)
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
+  t.after(() => db.close())
+  assert.equal(db.prepare("SELECT sent FROM notifications WHERE run=(SELECT detail FROM delivery_events WHERE kind='followup')").get().sent, -1)
+})

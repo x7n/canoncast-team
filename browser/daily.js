@@ -134,7 +134,7 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
           proposing = false
         }
       }
-      if (delivery) observe(db, runId, job, running)
+      if (delivery && !next?.readOnly) observe(db, runId, job, running)
       if (get) {
         if (action) return send(404)
         const result = running && job?.status !== 'completed' ? { ...job, status: 'running' } : job
@@ -158,6 +158,13 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
         if (notice) return send(409)
         await notification.check()
         if (!active()) throw Error('Session unavailable')
+        // Workspace validation yielded control. Recheck the linked run and
+        // original evidence immediately before claiming the notification.
+        if (candidate) {
+          const latest = followUp(checkedHistory(original, root.sent), briefStatus(dir, original, true))
+          if (latest.readOnly || latest.view?.request.runId !== runId ||
+              !isDeepStrictEqual(latest.pin, next.pin)) return send(409)
+        }
         // Once a POST might have left this process, never retry automatically or manually.
         if (!db.prepare('UPDATE notifications SET sent=0 WHERE run=? AND sent=-1').run(runId).changes)
           return send(409)
