@@ -9,25 +9,29 @@ export function snapshot(events, job) {
   return recordedSnapshot(events)
 }
 
-function recordedSnapshot({ pinned, claimed, decided, dispatch, completed, verified }) {
-  const pin = JSON.parse(pinned.detail)
-  const { verdict, revision } = JSON.parse(verified.detail)
-  if (!isDeepStrictEqual(pin.plan, plan)) throw Error('Unexpected plan')
+export function observedWaits({ pinned, claimed, decided, dispatch, completed, verified }) {
   const wait = (id, reason, start, end) => ({
     id, reason, from: start.kind, to: end.kind, start: start.at, end: end.at,
     ms: Number.isSafeInteger(start.at) && Number.isSafeInteger(end.at) && end.at >= start.at
       ? end.at - start.at : null,
   })
+  return [
+    wait('W1', 'Operator handoff', pinned, claimed),
+    wait('W2', 'Reviewer decision', claimed, decided),
+    wait('W3', 'Operator dispatch', decided, dispatch),
+    wait('W4', 'Draft result', dispatch, completed),
+    wait('W5', 'Reviewer verification', completed, verified),
+  ]
+}
+
+function recordedSnapshot({ pinned, claimed, decided, dispatch, completed, verified }) {
+  const pin = JSON.parse(pinned.detail)
+  const { verdict, revision } = JSON.parse(verified.detail)
+  if (!isDeepStrictEqual(pin.plan, plan)) throw Error('Unexpected plan')
   return {
     run: pinned.run, plan: pin.plan, sources: pin.evidence,
     scope: decided.detail, outcome: { verdict, revision },
-    waits: [
-      wait('W1', 'Operator handoff', pinned, claimed),
-      wait('W2', 'Reviewer decision', claimed, decided),
-      wait('W3', 'Operator dispatch', decided, dispatch),
-      wait('W4', 'Draft result', dispatch, completed),
-      wait('W5', 'Reviewer verification', completed, verified),
-    ],
+    waits: observedWaits({ pinned, claimed, decided, dispatch, completed, verified }),
     unknown: 'Cause of delay, queue time, runner runtime and reviewer availability are unknown.',
   }
 }
