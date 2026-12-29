@@ -22,8 +22,11 @@ export async function githubRead(url) {
   const endpoint = issueEndpoint(url)
   let data
   try {
+    // Keep GitHub CLI authentication settings without passing pilot credentials.
+    const env = Object.fromEntries(Object.entries(process.env)
+      .filter(([name]) => !/^(PILOT_|SLACK_)/i.test(name)))
     const token = execFileSync('gh', ['auth', 'token', '--hostname', 'github.com'],
-      { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+      { env, encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     if (!token) throw Error()
     data = await readIssue(endpoint, token)
   } catch {

@@ -88,7 +88,10 @@ export function runReview(state, provider) {
     ${decision ? (decision.candidate ? 'Reviewer approved · Candidate saved for a subsequent run · ' +
       escape(decision.candidate.version) : 'Reviewer rejected · No candidate created')
     : button('approve', 'Approve candidate') + button('reject', 'Reject proposal')}`
+    : state.claimed ? 'Model request claimed. In progress or outcome uncertain. Refresh to check for a valid proposal. Check provider usage before any new run. No retry for this run.'
     : !state.measurable ? 'Verification interval unknown. Proposal unavailable.'
+    : provider?.cents ? button(proposalVerb(provider),
+      `Request paid Claude proposal · ${escape(provider.cents)}¢ CLI budget · sends W5 and snapshot hash`)
     : !provider ? 'Proposal provider unavailable' : button(proposalVerb(provider), provider === fixtureProposal ? 'Request offline fixture' : 'Request model proposal')
   return `<section aria-label="Run Review"><h2>Run Review</h2>
     <p>${escape(evidence.plan.version)} · ${escape(evidence.scope)} · ${escape(evidence.outcome.verdict)}

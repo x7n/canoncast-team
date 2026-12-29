@@ -242,7 +242,7 @@ The optional `pilot` adapter `propose(evidence, constraints)` returns JSON text
 or a promise for it. Use a trusted tools-disabled model adapter with no other
 context. Treat evidence as data. Return the supplied constraints unchanged plus
 `hypothesis`, `impact` and `uncertainty` strings of up to 300 characters each.
-No live model adapter is configured here. Preview with a mock runner defaults
+Live proposals are disabled by default. Preview with a mock runner defaults
 to a labeled deterministic fixture. Without an adapter other runs show evidence only.
 
 The only edit adds a scope and source checklist to Verify. The SQLite
@@ -275,3 +275,41 @@ for the offline walkthrough. It uses mock identities, synthetic #17, local
 preview, a simulated proposal, matching scope, identical mock runner and
 reported model, and synthetic 12- and 8-minute intervals. These are test
 inputs. They provide no evidence of improvement.
+
+
+### Optional paid Run Review
+
+Only for an authorized Daily Work trial with delivery history. Keep the same
+private state directory. Use a trusted Claude Code executable on PATH with
+bare mode, empty tools, strict MCP, one turn, JSON results and CLI budgets.
+Check managed settings and plugins independently for hooks or added tools.
+The Codex draft runner remains separate. Its read-only sandbox alone does
+not provide the empty tool list and per-invocation budget used here.
+
+Set `PILOT_PROPOSAL_PROVIDER=claude`, `PILOT_PROPOSAL_CENTS` (integer 1–100)
+and supply an authorized Anthropic key as `PILOT_PROPOSAL_API_KEY` through
+a private environment. Confirm provider spending limits first. The CLI budget
+can overshoot within a turn. It cannot guarantee a billing ceiling. Restart
+without the provider setting to disable. Preview notifications alone do not
+disable live drafts, authentication or explicitly enabled proposals.
+
+Only the reviewer's paid button after verification authorizes a request.
+It binds the budget and snapshot. The prompt includes W5 milliseconds, the
+snapshot digest and fixed policy fields. No issue or draft text, identities,
+source references or credentials enter the prompt. The runner receives the
+key for authentication, an empty temporary home and PATH. Limits are 2 KiB
+application prompt, 60 seconds for the child, 32 KiB per output stream and
+4 KiB proposal JSON. The app trusts the local executable and machine.
+Validate claims manually. A separate reviewer decision is still required.
+
+One committed `proposalClaim` per baseline run in the same SQLite ledger
+allows at most one app launch, including across processes and restarts.
+Provider retries and charges are outside that guarantee. A claim without a
+valid saved proposal may mean work is running, failed validation, timed out
+or stopped even before launch. Refresh to check for completion, inspect
+provider usage and reconcile with the claim time. Leave the plan unchanged
+if unresolved. Never delete the claim or clone/reset state to retry. A new
+independently authorized run has a separate budget and claim.
+
+For a local rehearsal use the Run Review test command above and
+`node --test run-review.test.js`. All model execution in these tests is mocked.
