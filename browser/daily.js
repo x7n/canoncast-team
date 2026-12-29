@@ -1,5 +1,6 @@
 import { initializeDelivery, history, observe, claimAttempt, verify } from '../delivery.js'
-import { deliveryView } from './delivery.js'
+import { reviewState, reviewAction, fixtureProposal } from '../run-review.js'
+import { deliveryView, runReview } from './delivery.js'
 import { catalogPriority } from '../team-issue.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
@@ -40,7 +41,8 @@ export async function dailyInput(dir, read, source, decision) {
   return input
 }
 
-export function dailyActions(dir, input, gate, runner, delivery, fresh, provider, decision) {
+export function dailyActions(dir, input, gate, runner, delivery, fresh, provider, decision, propose) {
+  const provide = propose ?? (provider === 'preview' && runner ? fixtureProposal : undefined)
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   db.exec(`PRAGMA busy_timeout=5000;
     CREATE TABLE IF NOT EXISTS notifications(run TEXT PRIMARY KEY, sent INTEGER NOT NULL) STRICT`)
@@ -71,6 +73,7 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
     db.close()
     throw error
   }
+  let proposing = false
   let running = false
   let closed = false
   return {
@@ -83,12 +86,28 @@ export function dailyActions(dir, input, gate, runner, delivery, fresh, provider
       const choice = view.resolution?.option
       if (delivery) checkedHistory(view, record.sent)
       const job = choice && briefStatus(dir, view, delivery)
+      if (!get && action.startsWith('review-')) {
+        if (!delivery || operator) return send(403)
+        if (!choice || proposing) return send(409)
+        const readReview = () => reviewState(checkedHistory(view, record.sent), briefStatus(dir, view, delivery))
+        proposing = true
+        try {
+          const status = await reviewAction(db, action, readReview, provide, () => !closed && active())
+          return status === 303 ? redirect(path) : send(status)
+        } finally {
+          proposing = false
+        }
+      }
       if (delivery) observe(db, runId, job, running)
       if (get) {
         if (action) return send(404)
         const result = running && job?.status !== 'completed' ? { ...job, status: 'running' } : job
+        const events = delivery && checkedHistory(view, record.sent)
+        const progress = events && deliveryView(events, result, operator)
+        if (events && !operator && progress.verdict)
+          progress.html += runReview(reviewState(events, result), provide, provide === fixtureProposal)
         return send(200, render(operator ? 'operator' : 'reviewer', input.snapshot, notice, choice,
-          result, live, notification, decision, delivery && deliveryView(checkedHistory(view, record.sent), result, operator)), { 'Content-Type': 'text/html; charset=utf-8' })
+          result, live, notification, decision, progress), { 'Content-Type': 'text/html; charset=utf-8' })
       }
       if (operator && action === 'notify') {
         if (notice) return send(409)

@@ -66,3 +66,28 @@ export function deliveryView(events, result, operator) {
       ${receipt ? `<p>${matches ? '<a href="#draft">Draft evidence</a>' : 'Original draft unavailable'} · SHA-256 of JSON string · ${receipt.revision}</p>` : ''}
     </details></section>` }
 }
+
+export function runReview(state, provider, fixture) {
+  if (!state) return ''
+  const { evidence, proposal, decision, id } = state
+  const button = (verb, label) =>
+    `<form method="post" action="./review-${verb}-${id}"><button>${label}</button></form>`
+  const waits = evidence.waits.map(w =>
+    `<li>${w.id} · ${w.reason} · ${w.ms === null ? 'unknown' : elapsed(0, w.ms)}</li>`).join('')
+  const diff = proposal ? `<h3>${state.fixture ? 'Offline fixture' : 'Model proposal'} · ${escape(proposal.base)}</h3>
+    <p>Verify · Checklist<br>− None<br>+ Compare the draft with the selected scope, then check the pinned issue
+    (${proposal.edit.after})</p>
+    <p>Evidence · ${proposal.evidence.join(', ')}<br>Hypothesis · ${escape(proposal.hypothesis)}
+    <br>Predicted impact · ${escape(proposal.impact)}<br>Uncertainty · ${escape(proposal.uncertainty)}</p>
+    <p>Guardrails · ${proposal.guardrails.join(' · ')}</p>
+    ${decision ? (decision.candidate ? 'Reviewer approved · Candidate saved for a subsequent run · ' +
+      escape(decision.candidate.version) : 'Reviewer rejected · No candidate created')
+    : button('approve', 'Approve candidate') + button('reject', 'Reject proposal')}`
+    : !provider ? 'Proposal provider unavailable' : button('propose', fixture ? 'Request offline fixture' : 'Request model proposal')
+  return `<section aria-label="Run Review"><h2>Run Review</h2>
+    <p>${escape(evidence.plan.version)} · ${escape(evidence.scope)} · ${escape(evidence.outcome.verdict)}
+    <br>${evidence.sources.map(s => escape(s.id) + ' @ ' + escape(s.revision)).join(', ')}
+    <br>Draft · ${escape(evidence.outcome.revision)}</p>
+    <h3>Observed intervals</h3><ul>${waits}</ul><p>${evidence.unknown}</p>
+    <p>The original plan stays pinned. Candidates require separate adoption.</p>${diff}</section>`
+}

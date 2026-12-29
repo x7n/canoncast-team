@@ -1,0 +1,114 @@
+import { isDeepStrictEqual } from 'node:util'
+import { plan, draftRevision as digest } from './delivery.js'
+
+// Only the authenticated reviewer path builds this projection. Exclude issue text,
+// draft text, identities, runner traces, file paths and arbitrary event details.
+export function snapshot(events, job) {
+  const { pinned, claimed, decided, dispatch, completed, verified } = events
+  if (!verified || job?.status !== 'completed' || job.id !== completed.attempt ||
+      digest(job.draft) !== JSON.parse(completed.detail).revision) return
+  const pin = JSON.parse(pinned.detail)
+  if (!isDeepStrictEqual(pin.plan, plan)) throw Error('Unexpected plan')
+  const wait = (id, reason, start, end) => ({
+    id, reason, from: start.kind, to: end.kind, start: start.at, end: end.at,
+    ms: Number.isSafeInteger(start.at) && Number.isSafeInteger(end.at) && end.at >= start.at
+      ? end.at - start.at : null,
+  })
+  return {
+    run: pinned.run, plan: pin.plan, sources: pin.evidence,
+    scope: decided.detail, outcome: JSON.parse(verified.detail),
+    waits: [
+      wait('W1', 'Operator handoff', pinned, claimed),
+      wait('W2', 'Reviewer decision', claimed, decided),
+      wait('W3', 'Operator dispatch', decided, dispatch),
+      wait('W4', 'Draft result', dispatch, completed),
+      wait('W5', 'Reviewer verification', completed, verified),
+    ],
+    unknown: 'Cause of delay, queue time, runner runtime and reviewer availability are unknown.',
+  }
+}
+
+const edit = { step: 'verdict', field: 'checklist', before: null, after: 'scope-and-source/v1' }
+const guardrails = ['Keep human verification mandatory', 'Preserve scope, dependencies and read-only dispatch']
+
+// Offline stand-in for a tools-disabled proposal model. Adapter returns JSON text.
+export function fixtureProposal(evidence) {
+  return JSON.stringify({
+    base: evidence.plan.version, snapshot: digest(evidence), edit, evidence: ['W5'],
+    hypothesis: 'A checklist may make the scope and source comparison easier.',
+    impact: 'Potentially shorter verification wait.',
+    uncertainty: 'One observation cannot establish the cause or predict savings.',
+    guardrails,
+  })
+}
+
+export function validate(text, evidence) {
+  if (typeof text !== 'string' || text.length > 4096) throw Error('Invalid response')
+  const p = JSON.parse(text)
+  const { hypothesis, impact, uncertainty } = p
+  const allowed = {
+    base: plan.version, snapshot: digest(evidence), edit, evidence: ['W5'],
+    hypothesis, impact, uncertainty, guardrails,
+  }
+  if (!isDeepStrictEqual(evidence.plan, plan) || !isDeepStrictEqual(p, allowed) ||
+      !evidence.waits.some(w => w.id === 'W5' && w.ms !== null) ||
+      [hypothesis, impact, uncertainty].some(s => typeof s !== 'string' || !s.trim() ||
+        s.length > 300 || /[\p{Cc}\p{Cf}]/u.test(s))) throw Error('Invalid proposal')
+  return p
+}
+
+// Build from the trusted graph. No model-supplied instructions or graph fragments.
+function decisionFor(action, proposal) {
+  const id = digest(proposal)
+  const candidate = action === 'approve' ? {
+    ...plan, version: plan.version + '/candidate/' + id,
+    checklists: { verdict: edit.after },
+  } : null
+  return { action, proposal: id, candidate }
+}
+
+export function reviewState(events, job) {
+  const evidence = snapshot(events, job)
+  if (!evidence) return
+  const state = { evidence, id: digest(evidence) }
+  const { proposed, reviewed } = events
+  if (proposed) {
+    const record = JSON.parse(proposed.detail)
+    if (!isDeepStrictEqual(record.evidence, evidence)) throw Error('Stale evidence')
+    state.proposal = validate(JSON.stringify(record.proposal), evidence)
+    state.id = digest(state.proposal)
+    state.fixture = record.fixture
+  }
+  if (reviewed) {
+    const decision = JSON.parse(reviewed.detail)
+    if (!proposed || !['approve', 'reject'].includes(decision.action) ||
+        !isDeepStrictEqual(decision, decisionFor(decision.action, state.proposal)))
+      throw Error('Inconsistent review')
+    state.decision = decision
+  }
+  return state
+}
+
+// The ledger primary key permits one proposal and one terminal decision per run.
+// Approval and the complete candidate are a single atomic insert.
+export async function reviewAction(db, action, read, provide, active) {
+  const state = read()
+  if (!state || state.decision) return 409
+  const { evidence, proposal, id } = state
+  let kind, detail
+  if (!proposal && action === 'review-propose-' + id && provide) {
+    kind = 'proposed'
+    const response = await provide(structuredClone(evidence), {
+      base: plan.version, snapshot: id, edit: { ...edit }, evidence: ['W5'], guardrails: [...guardrails],
+    })
+    if (!active()) return 403
+    if (read()?.id !== id) return 409
+    detail = { evidence, proposal: validate(response, evidence), fixture: provide === fixtureProposal }
+  } else if (proposal && ['review-approve-' + id, 'review-reject-' + id].includes(action)) {
+    kind = 'reviewed'
+    detail = decisionFor(action.split('-')[1], proposal)
+  } else return 409
+  return db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,detail)
+    VALUES(?,'review',?,'reviewer',?) ON CONFLICT(run,kind) DO NOTHING`)
+    .run(evidence.run, kind, JSON.stringify(detail)).changes ? 303 : 409
+}
