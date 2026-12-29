@@ -869,6 +869,8 @@ test('approved follow-up rehearses a matched pair with separate claims and bound
   assert.equal((await next.operator(start)).location, next.path + child)
   assert.equal(db.prepare('SELECT count(*) AS n FROM decision_runs').get().n, 2)
   assert.equal(jobs.length, 1)
+  assert.equal((await next.operator(child)).policy, 'same-origin')
+  assert.equal((await next.operator(child + 'notify', 'null')).status, 403)
   assert.equal((await next.operator(child + 'notify')).status, 303)
   assert.equal((await next.operator(child + 'notify')).status, 409)
   assert.equal((await next.reviewer(child + scope)).status, 303)

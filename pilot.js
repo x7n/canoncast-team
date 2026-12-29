@@ -105,8 +105,9 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
     throw error
   }
   const server = createServer(async (req, res) => {
+    const page = req.url === path || (daily && req.url === path + 'candidate/')
     res.setHeader('Cache-Control', 'no-store')
-    res.setHeader('Referrer-Policy', req.url === path ? 'same-origin' : 'no-referrer')
+    res.setHeader('Referrer-Policy', page ? 'same-origin' : 'no-referrer')
     res.setHeader('Content-Security-Policy',
       "default-src 'none'; style-src 'self' 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
     function send(status, body = '', headers = {}) {
@@ -130,7 +131,7 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
       const session = sessions.get(key)
       const pendingLogin = !session && /^\d{13}\.[a-f0-9-]{36}$/.test(key) &&
         Number(key.split('.')[0]) > Date.now()
-      if (get && (req.url === path || (daily && req.url === path + 'candidate/')) && !session?.token) {
+      if (get && page && !session?.token) {
         const pending = pendingLogin ? key : Date.now() + lifetime + '.' + randomUUID()
         const state = bind('state', pending)
         const nonce = bind('nonce', pending)
