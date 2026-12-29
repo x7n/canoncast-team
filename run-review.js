@@ -85,7 +85,8 @@ export function recordedApproval(events) {
 function validateReview(events, evidence) {
   if (!evidence) return
   const state = { evidence, id: digest(evidence), measurable: evidence.waits.find(w => w.id === 'W5').ms !== null }
-  const { proposed, reviewed } = events
+  const { proposed, reviewed, proposalClaim } = events
+  if (proposalClaim) state.claimed = true
   if (proposed) {
     const record = JSON.parse(proposed.detail)
     if (!isDeepStrictEqual(record.evidence, evidence)) throw Error('Stale evidence')
@@ -105,6 +106,7 @@ function validateReview(events, evidence) {
 
 // An offline form must never authorize a model call after a configuration change.
 export function proposalVerb(provide) {
+  if (provide.cents) return 'propose-claude-' + provide.cents + 'c'
   return provide === fixtureProposal ? 'propose-offline' : 'propose-model'
 }
 
@@ -116,13 +118,41 @@ export async function reviewAction(db, action, read, provide, active) {
   const { evidence, proposal, id } = state
   let kind, detail
   if (!proposal && provide && action === 'review-' + proposalVerb(provide) + '-' + id) {
-    kind = 'proposed'
-    const response = await provide(structuredClone(evidence), {
-      base: plan.version, snapshot: id, edit: { ...edit }, evidence: ['W5'], guardrails: [...guardrails],
-    })
+    if (!active()) return 403
+    const fixture = provide === fixtureProposal
+    if (state.claimed) return 409
+    // Autocommit before crossing the provider boundary. A crashed process leaves
+    // the claim intact. The run key also blocks a changed budget after restart.
+    if (!fixture) {
+      const claim = db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,detail)
+        SELECT ?,'review','proposalClaim','reviewer',?
+        WHERE NOT EXISTS (SELECT 1 FROM delivery_events WHERE run=? AND kind='proposed')
+        ON CONFLICT(run,kind) DO NOTHING`).run(evidence.run, action, evidence.run)
+      if (!claim.changes) return 409
+    }
+    let response
+    try {
+      response = await provide(structuredClone(evidence), {
+        base: plan.version, snapshot: id, edit: { ...edit }, evidence: ['W5'], guardrails: [...guardrails],
+      })
+    } catch {
+      return 303 // Refresh into the durable uncertain state. Never expose runner errors.
+    }
     if (!active()) return 403
     if (read()?.id !== id) return 409
-    detail = { evidence, proposal: validate(response, evidence), fixture: provide === fixtureProposal }
+    let validated
+    try {
+      validated = validate(response, evidence)
+    } catch {
+      return 303
+    }
+    // A concurrent live claim excludes a stale offline form, and vice versa.
+    return db.prepare(`INSERT INTO delivery_events(run,step,kind,actor,detail)
+      SELECT ?,'review','proposed','reviewer',?
+      WHERE (SELECT detail FROM delivery_events WHERE run=? AND kind='proposalClaim') IS ?
+      ON CONFLICT(run,kind) DO NOTHING`)
+      .run(evidence.run, JSON.stringify({ evidence, proposal: validated, fixture }),
+        evidence.run, fixture ? null : action).changes ? 303 : 409
   } else if (proposal && ['review-approve-' + id, 'review-reject-' + id].includes(action)) {
     kind = 'reviewed'
     detail = decisionFor(action.split('-')[1], proposal)

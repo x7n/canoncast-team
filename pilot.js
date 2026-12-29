@@ -1,3 +1,4 @@
+import { proposalModel } from './proposal-model.js'
 import { catalogURL, catalogPriority, teamDecision } from './team-issue.js'
 import { plan } from './delivery.js'
 import { reviewerNotification } from './reviewer-notification.js'
@@ -26,6 +27,8 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   const source = teamIssue ? issueIntake(env, adapters.read) : undefined
   const daily = teamIssue || name === 'offerbound-27'
   const provider = notificationProvider(env)
+  const model = proposalModel(env)
+  if (model && (!daily || adapters.propose !== undefined)) throw Error('Unexpected proposal provider')
   if (!daily && env.PILOT_NOTIFICATION_PROVIDER !== undefined) throw Error('Notifications require Daily Work')
   if (daily && adapters.runner !== undefined &&
       (typeof adapters.runner !== 'function' || adapters.runner === runTeam ||
@@ -99,7 +102,7 @@ export async function pilot(env, dir, transport = fetch, name, adapters = {}) {
   let actions
   try {
     gate.pause(request)
-    if (daily) actions = dailyActions(dir, input, gate, adapters.runner, delivery, fresh, provider, decision, adapters.propose)
+    if (daily) actions = dailyActions(dir, input, gate, adapters.runner, delivery, fresh, provider, decision, model ?? adapters.propose)
   } catch (error) {
     gate.close()
     throw error
