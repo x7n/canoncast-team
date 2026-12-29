@@ -49,3 +49,12 @@ progress { width:100%; accent-color:#11604d }
 .choices article { display:flex; flex-direction:column }
 .choices form { margin-top:auto }
 @media(max-height:760px) { aside { position:static } }
+.flow { display:flex; align-items:center; gap:8px; font-size:14px }
+.flow div { flex:1; background:#f4f6f3; border-radius:10px; padding:12px }
+.flow .observed { background:#d6f4e5 }
+.flow div + div::before { content:'→ '; color:#11604d }
+details li { margin-bottom:10px }
+@media(max-width:760px) {
+  .flow { display:grid; grid-template-columns:100% }
+  .flow div + div::before { content:'↓ ' }
+}

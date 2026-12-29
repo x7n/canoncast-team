@@ -9,7 +9,7 @@ import { isDeepStrictEqual } from 'node:util'
 import { DecisionGate, fixture } from './server.js'
 
 // Only complete, newline-terminated events count, even during a concurrent write.
-function reconcile(file, job) {
+function reconcile(file, job, delivery) {
   let events
   try {
     events = readFileSync(file, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line))
@@ -21,7 +21,15 @@ function reconcile(file, job) {
   const receipt = { ...job, thread: first.thread_id }
   const message = events.findLast(e => e?.type === 'item.completed' && e.item?.type === 'agent_message' && e.item.phase === 'final_answer')
   if (events.at(-1)?.type === 'turn.completed' && typeof message?.item.text === 'string') {
-    return { ...receipt, status: 'completed', draft: message.item.text }
+    const result = { ...receipt, status: 'completed', draft: message.item.text }
+    if (!delivery) return result
+    if (!result.draft.trim()) return { ...receipt, status: 'unknown' }
+    const { model, usage } = events.at(-1)
+    if (typeof model === 'string' && /^[a-zA-Z0-9._-]{1,80}$/.test(model)) result.model = model
+    if (Number.isSafeInteger(usage?.input_tokens) && Number.isSafeInteger(usage.output_tokens) &&
+        usage.input_tokens >= 0 && usage.output_tokens >= 0)
+      result.usage = { input: usage.input_tokens, output: usage.output_tokens }
+    return result
   }
   return { ...receipt, status: 'started' }
 }
@@ -43,7 +51,7 @@ function launch(job, cwd, stdout, prompt) {
   })
 }
 
-function briefJob({ request, resolution }) {
+export function briefJob({ request, resolution }) {
   const { version, decisionId, revision, option } = resolution
   return { id: ['brief', version, request.runId, decisionId, revision].join(':'), option }
 }
@@ -53,7 +61,7 @@ function jobDir(dir, id) {
 }
 
 // Called only after reviewer authorization. A refresh must never claim work.
-export function briefStatus(dir, view) {
+export function briefStatus(dir, view, delivery = false) {
   const job = briefJob(view)
   const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
   try {
@@ -63,7 +71,7 @@ export function briefStatus(dir, view) {
   } finally {
     db.close()
   }
-  return reconcile(join(jobDir(dir, job.id), 'events.jsonl'), job)
+  return reconcile(join(jobDir(dir, job.id), 'events.jsonl'), job, delivery)
 }
 
 export async function dispatch(dir, run = launch) {
@@ -103,17 +111,20 @@ export function initializeJobs(db) {
 }
 
 // Trusted callers supply a resolved gate view and an explicit runner.
-export async function dispatchResolved(dir, view, run, prompt) {
+export async function dispatchResolved(dir, view, run, prompt, onClaim) {
   const job = briefJob(view)
   const { id, option } = job
   const db = new DatabaseSync(join(dir, 'decision.sqlite'))
   let claimed
   try {
     initializeJobs(db)
+    db.exec('BEGIN IMMEDIATE')
     claimed = db.prepare('INSERT INTO brief_jobs VALUES (?, ?) ON CONFLICT(id) DO NOTHING')
       .run(id, option).changes
     if (db.prepare('SELECT scope FROM brief_jobs WHERE id=?').get(id).scope !== option)
       throw Error('Conflicting job')
+    if (claimed) onClaim?.(db, job)
+    db.exec('COMMIT')
   } finally {
     db.close()
   }
@@ -129,12 +140,12 @@ export async function dispatchResolved(dir, view, run, prompt) {
       closeSync(fd)
     }
   }
-  return reconcile(file, job)
+  return reconcile(file, job, Boolean(onClaim))
 }
 
 // Never accept caller-supplied prompt text on the browser path.
-export function runTeam(snapshot, job, cwd, fd) {
-  return launch(job, cwd, fd, teamPrompt(job.option, snapshot))
+export function runTeam(snapshot, job, cwd, fd, runner = launch) {
+  return runner(job, cwd, fd, teamPrompt(job.option, snapshot))
 }
 
 export function runLayout(job, cwd, fd) {
