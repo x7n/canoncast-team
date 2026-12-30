@@ -145,6 +145,51 @@ Ctrl+C removes the demo directory on normal exit. Restarting invalidates URLs.
 
 Run `npm test` for local integration checks. CI only checks syntax and card tests.
 
+## Delivery · implementation handoff to Orca
+
+Use the existing private participant server with a fixed synthetic issue,
+`synthetic.mobile.1` revision 1. The reviewer chooses which mobile section
+leads. The implementation is a declarative `layout.json` file consumed by the
+row preview. The operator can dispatch only that scope. The browser cannot
+supply a prompt, checkout, URL, shell command or runner.
+
+With Git, Node and the built `CORE_DIR` described above, run locally in a
+private terminal. The fixture needs no Orca account, Slack, GitHub or API key.
+
+```sh
+node --test browser/implementation.test.js browser/handoff.test.js orca-run.test.js
+run="$(mktemp -d)/delivery"
+npm run participant -- --delivery-fixture "$run"
+```
+
+1. Open the operator link and enable the private reviewer link. Anyone with
+   a link has that role. Keep both links private. Nothing is sent.
+2. Open the reviewer link and choose **Interview first**. Refresh the operator
+   page, inspect the pinned criteria and instructions, then dispatch once.
+3. Refresh the reviewer page. Inspect the preview, added file, both checks and
+   observed trace. To rehearse restart, stop with Ctrl-C and run
+   `npm run participant -- --delivery-fixture "$run" --resume` in the same
+   shell. Use the new links. Only one server can own a run.
+4. The reviewer can accept a passing revision or request rework. Both choices
+   are final for this attempt. Refresh the operator page to see the exact
+   verdict. A failing check allows only rework. A modified artifact invalidates
+   review. The private ledger and workspace remain under `$run`.
+
+**Live boundary.** The opt-in terminal mode `--delivery-orca` replaces
+`--delivery-fixture` only for a separately authorized run on an externally
+confined host. The mode is pinned across restart. Dispatch creates a fresh
+Git working tree with no remote or copied project files and asks Orca for
+one local Codex chat. The prompt requests only data, without tools. Delivery
+writes the returned text to a fixed new file and checks it as JSON without
+executing it. The CLI can fall back to a terminal, cannot guarantee filesystem
+or network confinement, and may incur charges. Disable automatic setup and
+hooks. One authorized laptop pilot exercised this path with synthetic roles.
+Its private artifacts stay outside the repository. The adapter checks
+the session’s local workspace before reading. Only the operator can check
+the original session again. Missing launch receipts require manual inspection
+in Orca. Never retry an uncertain launch. The local SQLite ledger, worktree
+and terminal are trusted. Existing GitHub, Slack and draft modes are unchanged.
+
 ## Span · Private participant handoff
 
 This separate path uses one read-only GitHub API GET for the fixed
@@ -313,3 +358,67 @@ independently authorized run has a separate budget and claim.
 
 For a local rehearsal use the Run Review test command above and
 `node --test run-review.test.js`. All model execution in these tests is mocked.
+
+## Execution Plan M1 · isolated Orca prototype
+
+The local synthetic sort trial returned `7,19,42`. Orca 1.4.326 reported a `structured` launch with a
+`sessionId` and a `chat` history with an `orcaSessionId`. The first parser
+expected chat at launch, so the claim became uncertain. The owner reconciled
+the original session via `agent show` and `agent read`. That explains the
+delay between dispatch and verification. The corrected parser is covered by offline fixtures.
+
+The local CLI requests Codex via `agent launch --surface chat`. Orca can
+refuse the request or fall back to a terminal when chat support cannot be
+established or becomes unavailable. A terminal may already be running when
+the adapter rejects its receipt. Inspect the workspace before reconciliation.
+This adapter accepts only a structured chat launch and a matching, untruncated
+Codex chat history. It cannot enforce a sandbox or disable tools via this flag.
+
+| CLI result | Trial observation | Offline coverage |
+| --- | --- | --- |
+| `agent launch` | Observed `outcome.kind=structured`, `outcome.sessionId` and `worktreeId` live. Raw receipt was not archived. | Synthetic success, wrong workspace and terminal fixtures exercise the corrected parser. |
+| `agent show` | Recovery used one local `places[]` entry with matching `orcaSessionId` and `worktreeId`. Raw show response was not archived. | Synthetic single, missing, ambiguous, remote and mismatched places. |
+| `agent read` | Observed a `result` with `kind=chat`, `state=done`, `limited=false` and two messages. | Synthetic replay and negative cases. |
+
+New recoveries mark the session header in the normalized stream so a refresh
+after SQLite rollback restores the recovery source before verification. The
+original trial retains its committed recovery row and original stream. Only a
+single complete header, final answer and turn completion with no trailing
+bytes can be verified.
+
+Exercise the adapter offline on a supported Node version with
+`node --test orca-run.test.js`. This replays a synthetic chat, checks the
+output revision and regenerates the Markdown from the trace in memory.
+It needs no Orca installation, core checkout or provider key.
+
+For a separately authorized live exercise, use a trusted local Orca installation
+with Codex chat already signed in. Run from this checkout on a machine where
+registering an empty folder is safe. No setup scripts or automatic actions should
+be configured. The prompt requests no tools. Workspace isolation is a fresh
+directory, not an OS sandbox. Only synthetic data belongs here.
+
+```sh
+parent=$(mktemp -d)
+run="$parent/sort"
+node orca-run.js start "$run"
+node orca-run.js refresh "$run"
+node orca-run.js plan "$run"
+```
+
+Start once. It creates a private run directory, registers its empty workspace
+in local Orca and requests one chat. Keep the directory and registered folder
+for inspection. Repeat refresh or plan while working. Both reconcile the
+same attempt and work offline after completion. Each new directory starts a
+separate exercise. Never retry an ambiguous launch. If the launch process
+ended without saving its session ID, refresh first. Only if the original UUID
+is independently known, use `node orca-run.js recover "$run" UUID`. Recovery
+requires an empty stream, local matching workspace and complete matching
+single-turn history. Partial streams or ambiguous evidence require manual review.
+
+The standalone CLI uses the resolved-job runner with a fixed synthetic scope.
+The task, criteria and claim commit together before any Orca command.
+The session ID maps to the runner thread. Completed chat history becomes
+normalized runner events in events.jsonl. The delivery ledger records local
+observation times and an automated exact-match verdict bound to the output
+revision. Dispatch means a durable claim. The thread event mirrors the session
+reference. No reviewer, notification, live pilot route or deployment is involved.

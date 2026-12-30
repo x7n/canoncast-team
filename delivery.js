@@ -13,16 +13,18 @@ export const plan = {
   ],
 }
 
-export function initializeDelivery(db, request, provider) {
-  // The existing decision and notification writers use separate connections.
-  // Triggers couple their observations to the authoritative commits.
-  db.exec(`BEGIN IMMEDIATE;
-    CREATE TABLE delivery_events(
+export const deliverySchema = `CREATE TABLE delivery_events(
       run TEXT NOT NULL, step TEXT NOT NULL, kind TEXT NOT NULL,
       at INTEGER DEFAULT (CAST(unixepoch('subsec')*1000 AS INTEGER)),
       actor TEXT NOT NULL, attempt TEXT, detail TEXT,
       PRIMARY KEY(run,kind)
-    ) STRICT;
+    ) STRICT;`
+
+export function initializeDelivery(db, request, provider) {
+  // The existing decision and notification writers use separate connections.
+  // Triggers couple their observations to the authoritative commits.
+  db.exec(`BEGIN IMMEDIATE;
+${deliverySchema}
     CREATE TRIGGER delivery_notice AFTER UPDATE OF sent ON notifications BEGIN
       INSERT INTO delivery_events(run, step, kind, actor)
       VALUES(new.run,'notice',CASE new.sent WHEN 0 THEN 'claimed' ELSE 'confirmed' END,

@@ -6,7 +6,6 @@ import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { isDeepStrictEqual } from 'node:util'
-import { DecisionGate, fixture } from './server.js'
 
 // Only complete, newline-terminated events count, even during a concurrent write.
 function reconcile(file, job, delivery) {
@@ -75,6 +74,7 @@ export function briefStatus(dir, view, delivery = false) {
 }
 
 export async function dispatch(dir, run = launch) {
+  const { DecisionGate, fixture } = await import('./server.js')
   const path = join(dir, 'decision.sqlite')
   let input
   try {
