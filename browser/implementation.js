@@ -205,7 +205,11 @@ export async function implementation(path, { live = false, resume = false, adapt
         }
       } else if (operator && action === 'check') {
         if (!s.receipt?.thread || s.events.completed) return send(409)
-        await collect()
+        try {
+          await collect()
+        } catch {
+          uncertain('Reconciliation failed. Inspect the original session and workspace.')
+        }
       } else if (!operator && /^(accept|rework)-/.test(action)) {
         if (!s.token || s.verdict || !['accept-' + s.token, 'rework-' + s.token].includes(action)) return send(409)
         const verdict = action.split('-')[0]

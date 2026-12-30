@@ -324,3 +324,27 @@ test('disconnected launch retains ownership until its handler settles', async t 
   const next = await open(t, dir, { resume: true })
   assert.equal(await post(next.operator, 'dispatch'), 409)
 })
+
+test('a failed workspace check after completion supersedes Working across restart', async t => {
+  const dir = directory(t)
+  let prompt
+  const adapter = {
+    launch(folder, text) { prompt = text; return '00000000-0000-0000-0000-000000000001' },
+    matches: () => true,
+    read: id => ({ orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'working' }),
+  }
+  const run = await open(t, dir, { adapter })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  await post(run.operator, 'dispatch')
+  assert.match(await html(run.operator), /Working/)
+  writeFileSync(join(dir, 'workspace', 'extra'), 'unexpected')
+  adapter.read = id => ({ orcaSessionId: id, kind: 'chat', agent: 'codex', limited: false, state: 'done',
+    entries: [{ kind: 'message', role: 'user', text: prompt },
+      { kind: 'message', role: 'assistant', text: '["application","interview"]' }] })
+  assert.equal(await post(run.operator, 'check'), 303)
+  await new Promise(resolve => run.server.close(resolve))
+  const next = await open(t, dir, { resume: true, adapter })
+  assert.match(await html(next.operator), /Reconcile claim/)
+  assert.doesNotMatch(await html(next.reviewer), /Accept this revision/)
+})
