@@ -177,7 +177,8 @@ export async function refresh(dir, adapter = orca, recoverId) {
     let result
     if (recoverId || (receipt.status === 'started' && session.test(id))) {
       try {
-        result = await adapter.read(id)
+        if (recoverId || await adapter.matches(id, join(dir, 'workspace')))
+          result = await adapter.read(id)
       } catch {
         // A failed read is uncertain. Keep the reference and allow another read.
         result = { orcaSessionId: id, state: 'unavailable' }

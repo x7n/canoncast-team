@@ -25,6 +25,7 @@ function fixture(t) {
         { kind: 'message', role: 'assistant', text: '7,19,42' }]
       return id
     },
+    matches: () => true,
     read: () => result,
   }
   return { dir, adapter, result }
@@ -47,7 +48,7 @@ test('reject unrelated or truncated history and distinguish rework', async t => 
   result.state = 'done'
   for (const override of [{ limited: true }, { orcaSessionId: 'different' }, { state: undefined },
     { entries: [{}, result.entries[1]] }]) {
-    const events = await refresh(dir, { read: () => ({ ...result, ...override }) })
+    const events = await refresh(dir, { ...adapter, read: () => ({ ...result, ...override }) })
     assert.ok(!events.some(e => e.kind === 'completed'))
   }
   result.entries[1].text = '42'
@@ -106,7 +107,7 @@ test('failed read retains reference and can reconcile without launch', async t =
   assert.equal(events.find(e => e.kind === 'unverified').detail.state, 'unavailable')
   assert.equal(events.at(-1).kind, 'uncertain')
   result.state = 'done'
-  assert.equal((await refresh(dir, { read: adapter.read })).at(-1).detail.verdict, 'accept')
+  assert.equal((await refresh(dir, { matches: adapter.matches, read: adapter.read })).at(-1).detail.verdict, 'accept')
 })
 
 const stream = dir => join(dir, 'brief-1-synthetic-sort-sort-1', 'events.jsonl')
@@ -227,7 +228,21 @@ test('truncated verified stream cannot trigger a read or replace durable evidenc
   writeFileSync(file, header)
   result.entries[1].text = 'different'
   let reads = 0
-  await assert.rejects(refresh(dir, { read() { reads++; return result } }), /Inconsistent evidence/)
+  await assert.rejects(refresh(dir, { ...adapter, read() { reads++; return result } }), /Inconsistent evidence/)
   assert.equal(reads, 0)
   assert.deepEqual(readFileSync(file), header)
+})
+
+test('ordinary refresh cannot read or verify a session in a different workspace', async t => {
+  const { dir, adapter, result } = fixture(t)
+  await start(dir, adapter)
+  result.state = 'done'
+  let reads = 0
+  const events = await refresh(dir, { matches: () => false, read() { reads++; return result } })
+  assert.equal(reads, 0)
+  assert.equal(events.at(-1).kind, 'uncertain')
+  assert.ok(!events.some(e => e.kind === 'verified'))
+  const completed = await refresh(dir, adapter)
+  assert.equal(completed.at(-1).detail.verdict, 'accept')
+  assert.deepEqual(await refresh(dir, {}), completed)
 })
