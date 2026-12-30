@@ -214,3 +214,24 @@ test('slow Orca read leaves reviewer responsive and a long valid answer remains 
     process.env.PATH = path
   }
 })
+
+test('deeply nested JSON fails both checks and remains reviewable on restart', async t => {
+  const dir = directory(t)
+  let prompt
+  const adapter = {
+    launch(folder, text) { prompt = text; return '00000000-0000-0000-0000-000000000001' },
+    matches: () => true,
+    read: id => ({ orcaSessionId: id, kind: 'chat', agent: 'codex', limited: false, state: 'done',
+      entries: [{ kind: 'message', role: 'user', text: prompt },
+        { kind: 'message', role: 'assistant', text: '['.repeat(20000) + ']'.repeat(20000) }] }),
+  }
+  const run = await open(t, dir, { adapter })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  assert.equal(await post(run.operator, 'dispatch'), 303)
+  await new Promise(resolve => run.server.close(resolve))
+  const next = await open(t, dir, { resume: true, adapter })
+  const review = await html(next.reviewer)
+  assert.equal(review.match(/FAIL · /g)?.length, 2)
+  assert.equal(await post(next.reviewer, action(review, 'rework')), 303)
+})

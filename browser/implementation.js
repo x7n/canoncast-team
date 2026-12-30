@@ -39,7 +39,8 @@ function artifact(folder, text, choice, create) {
   if (!lstatSync(path).isFile() || !readFileSync(path).equals(Buffer.from(text))) throw Error('Changed artifact')
   let value
   try { value = JSON.parse(text) } catch {}
-  const valid = options.some(o => JSON.stringify(order(o)) === JSON.stringify(value))
+  const valid = Array.isArray(value) && value.length === 2 && value[0] !== value[1] &&
+    value.every(section => options.includes(section))
   const tests = [valid, valid && value[0] === choice]
   return { tests, first: valid ? value[0] : null, revision: draftRevision(text) }
 }
