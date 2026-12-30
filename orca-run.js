@@ -90,6 +90,14 @@ export function inspect(dir, file, events, resolved = view) {
   if (receipt.id !== job.id || (prior && prior.detail?.id !== id) ||
       (recovery && (recovery.detail?.id !== id || recovery.detail?.source !== 'agent show + read')))
     throw Error('Inconsistent session')
+  const completed = events.find(e => e.kind === 'completed')
+  const verified = events.find(e => e.kind === 'verified')
+  if (completed || verified) {
+    if (!prior || status !== 'completed' || completed?.detail?.revision !== draftRevision(draft) ||
+        verified?.detail?.revision !== completed.detail.revision || verified.detail.output !== draft ||
+        verified.detail.verdict !== (draft === pin.expected ? 'accept' : 'rework'))
+      throw Error('Inconsistent evidence')
+  }
   if (!bytes.length && status === 'unknown' && !prior && !recovery) return receipt
   if (typeof id !== 'string' || !session.test(id)) throw Error('Invalid session')
   const tail = status === 'completed' ? completion(draft) : ''
@@ -205,13 +213,6 @@ export function pendingStatus(events) {
 function finish(db, receipt, state) {
   const events = checked(db)
   const prior = Object.fromEntries(events.map(e => [e.kind, e.detail]))
-  if (receipt.id !== job.id || (prior.session && prior.session.id !== receipt.thread) ||
-      (prior.completed && (receipt.status !== 'completed' ||
-        prior.completed.revision !== draftRevision(receipt.draft))) ||
-      (prior.verified && (prior.verified.revision !== prior.completed?.revision ||
-        prior.verified.output !== receipt.draft ||
-        prior.verified.verdict !== (receipt.draft === pin.expected ? 'accept' : 'rework'))))
-    throw Error('Inconsistent evidence')
   if (receipt.recovered && !prior.recovered)
     record(db, 'recovered', { id: receipt.thread, source: 'agent show + read' }, 'job', 'operator')
   if (receipt.thread && !prior.session)

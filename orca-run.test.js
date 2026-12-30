@@ -216,3 +216,18 @@ test('refresh waits for another process to finish a partial stream write', async
   assert.equal((await exit)[0], 0)
   assert.equal(events.at(-1).detail.verdict, 'accept')
 })
+
+test('truncated verified stream cannot trigger a read or replace durable evidence', async t => {
+  const { dir, adapter, result } = fixture(t)
+  await start(dir, adapter)
+  const file = stream(dir)
+  const header = readFileSync(file)
+  result.state = 'done'
+  await refresh(dir, adapter)
+  writeFileSync(file, header)
+  result.entries[1].text = 'different'
+  let reads = 0
+  await assert.rejects(refresh(dir, { read() { reads++; return result } }), /Inconsistent evidence/)
+  assert.equal(reads, 0)
+  assert.deepEqual(readFileSync(file), header)
+})
