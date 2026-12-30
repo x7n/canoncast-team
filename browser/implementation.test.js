@@ -1,0 +1,166 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { implementation } from './implementation.js'
+
+function directory(t) {
+  const root = mkdtempSync(join(tmpdir(), 'delivery-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return join(root, 'run')
+}
+
+async function open(t, dir, config) {
+  const result = await implementation(dir, config)
+  t.after(() => result.server.close())
+  return result
+}
+
+async function post(link, action, origin = new URL(link).origin) {
+  return (await fetch(link + action, { method: 'POST', headers: { origin }, redirect: 'manual' })).status
+}
+const html = async link => (await fetch(link)).text()
+const action = (page, verb) => page.match(new RegExp(verb + '-[0-9a-f]{64}'))[0]
+
+test('private participant links gate a single implementation and exact review across restart', async t => {
+  const dir = directory(t)
+  const { operator, reviewer, server } = await open(t, dir)
+  assert.equal((await fetch(reviewer)).status, 403)
+  assert.equal(await post(operator, 'share', 'http://untrusted.invalid'), 403)
+  assert.equal(await post(operator, 'dispatch'), 409)
+  assert.equal(await post(operator, 'share'), 303)
+  assert.equal(await post(operator, 'interview'), 403)
+  assert.equal(await post(reviewer, 'interview'), 303)
+  assert.equal(await post(reviewer, 'application'), 409)
+  assert.equal(await post(reviewer, 'dispatch'), 403)
+  assert.equal((await fetch(operator + 'dispatch')).status, 404)
+  assert.match(await html(operator), /First section: interview/)
+  assert.ok(!existsSync(join(dir, 'workspace')))
+  assert.deepEqual((await Promise.all([post(operator, 'dispatch'), post(operator, 'dispatch')])).sort(), [303, 409])
+  const review = await html(reviewer)
+  assert.match(review, /PASS · Place the selected/)
+  assert.match(review, /\+\+\+ b\/layout.json/)
+  assert.doesNotMatch(review, /Session ·|Dispatch once/)
+  const accept = action(review, 'accept')
+  assert.equal(await post(operator, accept), 403)
+  assert.equal(await post(reviewer, 'accept-' + '0'.repeat(64)), 409)
+  await new Promise(resolve => server.close(resolve))
+  await assert.rejects(implementation(dir, { resume: true, live: true }), /Inconsistent/)
+  const next = await open(t, dir, { resume: true })
+  assert.equal(await post(next.operator, 'dispatch'), 409)
+  assert.equal(await post(next.reviewer, accept), 303)
+  assert.equal(await post(next.reviewer, accept.replace('accept', 'rework')), 409)
+  assert.match(await html(next.operator), /Human verdict · accept/)
+  const file = join(dir, 'workspace/layout.json')
+  assert.equal(readFileSync(file, 'utf8'), '["interview","application"]')
+  writeFileSync(file, '[]')
+  assert.equal((await fetch(next.reviewer)).status, 500)
+  await new Promise(resolve => next.server.close(resolve))
+  await assert.rejects(implementation(dir, { resume: true }), /Changed artifact/)
+})
+
+test('read only original session after restart and reject invalid content without executing it', async t => {
+  const dir = directory(t)
+  let launches = 0, prompt
+  const id = '00000000-0000-0000-0000-000000000001'
+  const adapter = {
+    matches: () => true,
+    launch(folder, text, kind) {
+      launches++
+      assert.equal(kind, 'git')
+      assert.ok(existsSync(join(folder, '.git')))
+      const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: true })
+      const events = db.prepare('SELECT kind,detail FROM delivery_events ORDER BY rowid').all()
+      db.close()
+      assert.equal(JSON.parse(events[0].detail).criteria.length, 2)
+      assert.equal(JSON.parse(events.at(-1).detail).prompt, text)
+      prompt = text
+      return id
+    },
+    read: () => ({ orcaSessionId: id, state: 'working' }),
+  }
+  const run = await open(t, dir, { adapter })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  await post(run.operator, 'dispatch')
+  assert.match(await html(run.reviewer), /Working/)
+  await new Promise(resolve => run.server.close(resolve))
+  adapter.read = ref => ({ orcaSessionId: ref, kind: 'chat', agent: 'codex', limited: false, state: 'done',
+    entries: [{ kind: 'message', role: 'user', text: prompt },
+      { kind: 'message', role: 'assistant', text: '<script>bad()</script>' }] })
+  const next = await open(t, dir, { adapter, resume: true })
+  assert.equal(await post(next.reviewer, 'check'), 403)
+  assert.equal(await post(next.operator, 'check'), 303)
+  const review = await html(next.reviewer)
+  assert.match(review, /FAIL · Add layout/)
+  assert.match(review, /&lt;script&gt;/)
+  assert.doesNotMatch(review, /accept-|<script>/)
+  const rework = action(review, 'rework')
+  assert.equal(await post(next.reviewer, rework.replace('rework', 'accept')), 409)
+  assert.equal(await post(next.reviewer, rework), 303)
+  assert.equal(launches, 1)
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'))
+  db.exec("UPDATE delivery_events SET detail=json_set(detail,'$.verdict','accept') WHERE kind='verified'")
+  db.close()
+  assert.equal((await fetch(next.operator)).status, 500)
+})
+
+test('ambiguous launch stays claimed after restart', async t => {
+  const dir = directory(t)
+  const run = await open(t, dir, { adapter: { launch() { throw Error('lost') } } })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  assert.equal(await post(run.operator, 'dispatch'), 303)
+  await new Promise(resolve => run.server.close(resolve))
+  const next = await open(t, dir, { resume: true })
+  assert.match(await html(next.operator), /Reconcile claim/)
+  assert.equal(await post(next.operator, 'dispatch'), 409)
+  assert.equal(await post(next.operator, 'check'), 409)
+})
+
+test('only one server owns a run and mismatched sessions cannot be read', async t => {
+  const dir = directory(t)
+  let reads = 0
+  const adapter = {
+    launch: () => '00000000-0000-0000-0000-000000000001',
+    matches: () => false,
+    read(id) {
+      reads++
+      if (reads === 1) throw Error('offline')
+      return { orcaSessionId: id, state: 'working' }
+    },
+  }
+  const run = await open(t, dir, { adapter })
+  await assert.rejects(implementation(dir, { resume: true }), /locked/)
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  await post(run.operator, 'dispatch')
+  assert.equal(reads, 0)
+  assert.match(await html(run.operator), /Reconcile claim/)
+  adapter.matches = () => true
+  await post(run.operator, 'check')
+  assert.match(await html(run.operator), /Reconcile claim/)
+  await post(run.operator, 'check')
+  assert.equal(reads, 2)
+  assert.match(await html(run.operator), /Working/)
+})
+
+test('restart rejects unbound pending observations', async t => {
+  const dir = directory(t)
+  const adapter = {
+    launch: () => '00000000-0000-0000-0000-000000000001',
+    matches: () => true,
+    read: id => ({ orcaSessionId: id, state: 'working' }),
+  }
+  const run = await open(t, dir, { adapter })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  await post(run.operator, 'dispatch')
+  await new Promise(resolve => run.server.close(resolve))
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'))
+  assert.equal(db.prepare("UPDATE delivery_events SET attempt=NULL WHERE kind='working'").run().changes, 1)
+  db.close()
+  await assert.rejects(implementation(dir, { resume: true }), /Inconsistent Delivery ledger/)
+})

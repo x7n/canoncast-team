@@ -73,11 +73,41 @@ export async function handoff(dir, data, runner = simulate) {
   const key = { version: 1, runId: randomUUID(), decisionId: 'mobile', revision: 1 }
   const revision = snapshot.updated_at.replaceAll(':', '-')
   gate.pause({ ...key, reviewer, question, options, evidence: [{ id: 'x7n.offerbound.27', revision }] })
-  const operatorKey = randomUUID()
-  const reviewerKey = randomUUID()
   let notified = false
   let running = false
-  const server = createServer((req, res) => {
+  return privateHandoff(() => notified, () => gate.close(), ({ get, action, operator, send }) => {
+    const view = gate.view(key.runId, reviewer)
+    const choice = view.resolution?.option
+    if (get) {
+      if (action) return send(404)
+      const receipt = choice && briefStatus(dir, view)
+      // Project only the final message, never event logs, thread IDs or operator controls.
+      let result
+      if (receipt?.status === 'completed') result = { status: 'completed', draft: receipt.draft }
+      else if (running) result = { status: 'running' }
+      else if (receipt?.status === 'pending dispatch') result = { status: receipt.status }
+      else if (receipt) result = { status: 'unknown', id: operator ? receipt.id : undefined }
+      return send(200, render(operator ? 'operator' : 'reviewer', snapshot, notified, choice, result, runner === runLayout), 'text/html')
+    }
+    if (operator && action === 'notify') {
+      if (notified) return send(409)
+      notified = true
+    } else if (!operator && options.includes(action)) {
+      if (gate.resolve({ ...key, option: action }, reviewer) !== 'resumed') return send(409)
+    } else if (operator && action === 'start') {
+      if (!choice || running || briefStatus(dir, view).status !== 'pending dispatch') return send(409)
+      running = true
+      void dispatchResolved(dir, view, runner).catch(() => {
+        console.error('Dispatch failed. Inspect the original local claim before proceeding.')
+      }).finally(() => { running = false })
+    } else return send(403)
+  })
+}
+
+export async function privateHandoff(enabled, close, handle) {
+  const operatorKey = randomUUID()
+  const reviewerKey = randomUUID()
+  const server = createServer(async (req, res) => {
     function send(status, text = '', type = 'text/plain') {
       res.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store',
         'Referrer-Policy': 'same-origin', 'Content-Security-Policy':
@@ -89,42 +119,19 @@ export async function handoff(dir, data, runner = simulate) {
       if (req.headers.host !== host || (!get && (req.method !== 'POST' || req.headers.origin !== origin)))
         return send(403)
       if (get && req.url === '/style.css') return send(200, readFileSync(new URL('./style.css', import.meta.url)), 'text/css')
-      const route = /^\/([a-f0-9-]+)\/([a-z]*)$/.exec(req.url)
+      const route = /^\/([a-f0-9-]+)\/([a-z0-9-]*)$/.exec(req.url)
       const operator = route?.[1] === operatorKey
-      if (!operator && (!notified || route?.[1] !== reviewerKey)) return send(403)
+      if (!operator && (route?.[1] !== reviewerKey || !enabled())) return send(403)
       const action = route[2]
-      const view = gate.view(key.runId, reviewer)
-      const choice = view.resolution?.option
-      if (get) {
-        if (action) return send(404)
-        const receipt = choice && briefStatus(dir, view)
-        // Project only the final message, never event logs, thread IDs or operator controls.
-        let result
-        if (receipt?.status === 'completed') result = { status: 'completed', draft: receipt.draft }
-        else if (running) result = { status: 'running' }
-        else if (receipt?.status === 'pending dispatch') result = { status: receipt.status }
-        else if (receipt) result = { status: 'unknown', id: operator ? receipt.id : undefined }
-        return send(200, render(operator ? 'operator' : 'reviewer', snapshot, notified, choice, result, runner === runLayout), 'text/html')
-      }
-      if (operator && action === 'notify') {
-        if (notified) return send(409)
-        notified = true
-      } else if (!operator && options.includes(action)) {
-        if (gate.resolve({ ...key, option: action }, reviewer) !== 'resumed') return send(409)
-      } else if (operator && action === 'start') {
-        if (!choice || running || briefStatus(dir, view).status !== 'pending dispatch') return send(409)
-        running = true
-        void dispatchResolved(dir, view, runner).catch(() => {
-          console.error('Dispatch failed. Inspect the original local claim before proceeding.')
-        }).finally(() => { running = false })
-      } else return send(403)
+      await handle({ get, action, operator, send })
+      if (res.writableEnded) return
       res.setHeader('Location', './')
       send(303)
     } catch {
       send(500, 'Run unavailable')
     }
   })
-  server.once('close', () => gate.close())
+  server.once('close', close)
   await new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', resolve)

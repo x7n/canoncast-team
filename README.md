@@ -145,6 +145,51 @@ Ctrl+C removes the demo directory on normal exit. Restarting invalidates URLs.
 
 Run `npm test` for local integration checks. CI only checks syntax and card tests.
 
+## Delivery · implementation handoff to Orca
+
+Use the existing private participant server with a fixed synthetic issue,
+`synthetic.mobile.1` revision 1. The reviewer chooses which mobile section
+leads. The implementation is a declarative `layout.json` file consumed by the
+row preview. The operator can dispatch only that scope. The browser cannot
+supply a prompt, checkout, URL, shell command or runner.
+
+With Git, Node and the built `CORE_DIR` described above, run locally in a
+private terminal. The fixture needs no Orca account, Slack, GitHub or API key.
+
+```sh
+node --test browser/implementation.test.js browser/handoff.test.js orca-run.test.js
+run="$(mktemp -d)/delivery"
+npm run participant -- --delivery-fixture "$run"
+```
+
+1. Open the operator link and enable the private reviewer link. Anyone with
+   a link has that role. Keep both links private. Nothing is sent.
+2. Open the reviewer link and choose **Interview first**. Refresh the operator
+   page, inspect the pinned criteria and instructions, then dispatch once.
+3. Refresh the reviewer page. Inspect the preview, added file, both checks and
+   observed trace. To rehearse restart, stop with Ctrl-C and run
+   `npm run participant -- --delivery-fixture "$run" --resume` in the same
+   shell. Use the new links. Only one server can own a run.
+4. The reviewer can accept a passing revision or request rework. Both choices
+   are final for this attempt. Refresh the operator page to see the exact
+   verdict. A failing check allows only rework. A modified artifact invalidates
+   review. The private ledger and workspace remain under `$run`.
+
+**Live boundary.** The opt-in terminal mode `--delivery-orca` replaces
+`--delivery-fixture` only for a separately authorized run on an externally
+confined host. The mode is pinned across restart. Dispatch creates a fresh
+Git working tree with no remote or copied project files and asks Orca for
+one local Codex chat. The prompt requests only data, without tools. Delivery
+writes the returned text to a fixed new file and checks it as JSON without
+executing it. The CLI can fall back to a terminal, cannot guarantee filesystem
+or network confinement, and may incur charges. Disable automatic setup and
+hooks. One authorized laptop pilot exercised this path with synthetic roles.
+Its private artifacts stay outside the repository. The adapter checks
+the session’s local workspace before reading. Only the operator can check
+the original session again. Missing launch receipts require manual inspection
+in Orca. Never retry an uncertain launch. The local SQLite ledger, worktree
+and terminal are trusted. Existing GitHub, Slack and draft modes are unchanged.
+
 ## Span · Private participant handoff
 
 This separate path uses one read-only GitHub API GET for the fixed

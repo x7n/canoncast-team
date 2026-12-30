@@ -40,9 +40,9 @@ export function matchesWorkspace({ places }, id, folder) {
     place.orcaSessionId === id && place.worktreeId?.endsWith('::' + folder) === true
 }
 
-const orca = {
-  launch(folder, prompt) {
-    cli('repo', 'add', '--kind', 'folder', '--path', folder)
+export const orca = {
+  launch(folder, prompt, kind = 'folder') {
+    cli('repo', 'add', '--kind', kind, '--path', folder)
     const response = cli('agent', 'launch', '--worktree', 'path:' + folder,
       '--agent', 'codex', '--surface', 'chat', '--prompt', prompt)
     return launchId(response, folder)
@@ -61,13 +61,13 @@ function record(db, kind, detail, step = 'job', actor = 'system') {
 }
 
 const line = event => JSON.stringify(event) + '\n'
-const session = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
+export const session = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/
 
-function header(id, recovered = false) {
+export function header(id, recovered = false) {
   return line({ type: 'thread.started', thread_id: id, recovered: recovered || undefined })
 }
 
-function completion(text) {
+export function completion(text) {
   return line({ type: 'item.completed', item: {
     type: 'agent_message', phase: 'final_answer', text,
   } }) + line({ type: 'turn.completed' })
@@ -76,8 +76,9 @@ function completion(text) {
 // The generic runner tolerates partial writes and arbitrary intermediate events.
 // This adapter emits only one canonical sequence. Compare every byte, including
 // any unterminated suffix, before reading Orca or publishing a verdict.
-function inspect(dir, file, events) {
-  const receipt = briefStatus(dir, view, true)
+export function inspect(dir, file, events, resolved = view) {
+  const job = briefJob(resolved)
+  const receipt = briefStatus(dir, resolved, true)
   const bytes = readFileSync(file)
   const { thread: id, status, draft } = receipt
   const prior = events.find(e => e.kind === 'session')
@@ -137,12 +138,12 @@ function checked(db) {
   return events
 }
 
-function reply(result, id) {
+export function reply(result, id, prompt = pin.prompt) {
   if (!result || result.orcaSessionId !== id || result.kind !== 'chat' || result.agent !== 'codex' ||
       result.limited !== false || result.state !== 'done' || result.entries?.length !== 2) return
   if (!Array.isArray(result.entries)) return
   const [input, output] = result.entries
-  if (input?.kind === 'message' && input.role === 'user' && input.text === pin.prompt &&
+  if (input?.kind === 'message' && input.role === 'user' && input.text === prompt &&
       output?.kind === 'message' && output.role === 'assistant' &&
       typeof output.text === 'string' && output.text.trim()) return output.text
 }
@@ -189,7 +190,7 @@ export async function refresh(dir, adapter = orca, recoverId) {
   }
 }
 
-function pendingStatus(events) {
+export function pendingStatus(events) {
   const last = events.findLast(e => ['working', 'uncertain'].includes(e.kind) || e.kind.startsWith('status:'))
   return last?.detail?.status ?? last?.kind ?? 'unknown'
 }
