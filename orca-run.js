@@ -119,7 +119,7 @@ export async function start(dir, adapter = orca) {
   mkdirSync(folder, { mode: 0o700 })
   await dispatchResolved(dir, view, async (job, cwd, fd, prompt) => {
     const id = await adapter.launch(folder, prompt)
-    if (!session.test(id)) throw Error('Missing Orca session reference')
+    if (typeof id !== 'string' || !session.test(id)) throw Error('Missing Orca session reference')
     const db = new DatabaseSync(join(dir, 'decision.sqlite'))
     try {
       db.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
@@ -180,7 +180,7 @@ export async function refresh(dir, adapter = orca, recoverId) {
         ON CONFLICT(run) DO UPDATE SET seq=seq+1 RETURNING seq`).get(runId).seq
     }
     db.exec('COMMIT')
-    if (recoverId && (!session.test(recoverId) || receipt.status !== 'unknown' ||
+    if (recoverId && (typeof recoverId !== 'string' || !session.test(recoverId) || receipt.status !== 'unknown' ||
         !before.some(e => e.kind === 'uncertain') || before.some(e => e.kind === 'session') ||
         !await adapter.matches(recoverId, join(dir, 'workspace')))) throw Error('Unsafe recovery')
     const id = recoverId || receipt.thread

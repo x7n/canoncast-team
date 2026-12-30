@@ -272,3 +272,14 @@ test('workspace checks use the physical run path through symlinks', async t => {
   result.state = 'done'
   assert.equal((await refresh(alias, adapter)).at(-1).detail.verdict, 'accept')
 })
+
+test('array launch ID leaves an empty recoverable claim', async t => {
+  const { dir, adapter, result } = fixture(t)
+  await assert.rejects(start(dir, { launch: (...args) => [adapter.launch(...args)] }), /Missing Orca session/)
+  assert.equal(readFileSync(stream(dir)).length, 0)
+  await refresh(dir, {})
+  result.state = 'done'
+  await assert.rejects(refresh(dir, adapter, [result.orcaSessionId]), /Unsafe/)
+  const events = await refresh(dir, adapter, result.orcaSessionId)
+  assert.equal(events.at(-1).detail.verdict, 'accept')
+})
