@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { appendFileSync, fstatSync, fsyncSync, mkdirSync, readFileSync, realpathSync, writeSync } from 'node:fs'
+import { appendFileSync, existsSync, fstatSync, fsyncSync, mkdirSync, readFileSync, realpathSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
@@ -277,7 +277,7 @@ export function render(events) {
   ].join('\n')
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (process.argv[1] && existsSync(process.argv[1]) && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [, , mode, path, id] = process.argv
   if (!path || !['start', 'refresh', 'recover', 'plan'].includes(mode) ||
       (mode === 'recover' ? !id : id !== undefined))

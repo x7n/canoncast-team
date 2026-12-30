@@ -292,3 +292,14 @@ test('a different agent or terminal cannot report a working chat', async t => {
     assert.match(render(events), /^# .* · uncertain\n/)
   }
 })
+
+test('CLI plan works through a symlink to the executable module', async t => {
+  const { execFileSync } = await import('node:child_process')
+  const { symlinkSync } = await import('node:fs')
+  const { dir, adapter, result } = fixture(t)
+  result.state = 'done'
+  const events = await start(dir, adapter)
+  const alias = dir + '-cli.js'
+  symlinkSync(new URL('./orca-run.js', import.meta.url), alias)
+  assert.equal(execFileSync(process.execPath, [alias, 'plan', dir], { encoding: 'utf8' }), render(events) + '\n')
+})
