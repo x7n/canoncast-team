@@ -303,3 +303,10 @@ test('CLI plan works through a symlink to the executable module', async t => {
   symlinkSync(new URL('./orca-run.js', import.meta.url), alias)
   assert.equal(execFileSync(process.execPath, [alias, 'plan', dir], { encoding: 'utf8' }), render(events) + '\n')
 })
+
+test('workspace IDs cannot hide a different prefix behind a second delimiter', () => {
+  const worktreeId = 'repo::/tmp/other::/tmp/run/workspace'
+  const folder = '/tmp/run/workspace'
+  assert.throws(() => launchId({ outcome: { kind: 'structured' }, worktreeId }, folder))
+  assert.equal(matchesWorkspace({ places: [{ hostId: 'local', orcaSessionId: 'ref', worktreeId }] }, 'ref', folder), false)
+})

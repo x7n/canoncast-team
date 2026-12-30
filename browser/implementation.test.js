@@ -349,14 +349,14 @@ test('a failed workspace check after completion supersedes Working across restar
   assert.doesNotMatch(await html(next.reviewer), /Accept this revision/)
 })
 
-test('matching runner-created output cannot be adopted as a Delivery write', async t => {
+for (const name of ['layout.json', 'layout.json.tmp']) test('reject runner-created ' + name, async t => {
   const dir = directory(t)
   let prompt
   const text = '["application","interview"]'
   const adapter = {
     launch(folder, message) {
       prompt = message
-      writeFileSync(join(folder, 'layout.json'), text)
+      writeFileSync(join(folder, name), text)
       return '00000000-0000-0000-0000-000000000001'
     },
     matches: () => true,
@@ -367,6 +367,10 @@ test('matching runner-created output cannot be adopted as a Delivery write', asy
   await post(run.operator, 'share')
   await post(run.reviewer, 'application')
   await post(run.operator, 'dispatch')
+  if (name !== 'layout.json') {
+    const { renameSync } = await import('node:fs')
+    renameSync(join(dir, 'workspace', name), join(dir, 'workspace/layout.json'))
+  }
   await post(run.operator, 'check')
   assert.match(await html(run.operator), /Reconcile claim/)
   assert.doesNotMatch(await html(run.reviewer), /Accept this revision/)

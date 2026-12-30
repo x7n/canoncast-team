@@ -32,13 +32,13 @@ const fixture = {
       { kind: 'message', role: 'assistant', text: JSON.stringify(order(choice)) }] }),
 }
 
-function artifact(folder, text, choice, create, initial = false) {
+function artifact(folder, text, choice, create = false) {
   if (!lstatSync(folder).isDirectory()) throw Error('Changed workspace')
   if (!lstatSync(join(folder, '.git')).isDirectory() ||
       readdirSync(folder).some(name => !['.git', 'layout.json'].includes(name)))
     throw Error('Unexpected workspace contents')
   const path = join(folder, 'layout.json')
-  if (create && (initial || !existsSync(path))) writeFileSync(path, text, { flag: 'wx', mode: 0o600, flush: true })
+  if (create) writeFileSync(path, text, { flag: 'wx', mode: 0o600, flush: true })
   if (!lstatSync(path).isFile() || !readFileSync(path).equals(Buffer.from(text))) throw Error('Changed artifact')
   let value
   try { value = JSON.parse(text) } catch {}
@@ -156,18 +156,17 @@ export async function implementation(path, { live = false, resume = false, adapt
         if (current.receipt.thread !== receipt.thread) throw Error('Changed session')
         if (!events.session) add(db, 'session', 'runner', { id: receipt.thread }, id)
         const text = reply(result, receipt.thread, runnerPrompt(choice))
-        const initial = current.receipt.status === 'started' && text
-        if (initial) {
-          // Only a previously flushed completion can justify reusing a file
-          // after rollback. A runner-created file cannot become our output.
-          if (readdirSync(folder).includes('layout.json')) throw Error('Pre-existing layout')
+        if (current.receipt.status === 'started' && text) {
+          // A durable completion must follow our exclusive write and validation.
+          // A crash before the append leaves an ambiguous file, never reusable.
+          artifact(folder, text, choice, true)
           appendFileSync(stream, completion(text), { flush: true })
         }
         const job = inspect(dir, stream, [], current.view)
         const working = sessionState(result, receipt.thread) === 'working'
         if (!events.completed) {
           observe(db, runId, job, working)
-          if (job.status === 'completed') add(db, 'checked', 'system', artifact(folder, job.draft, choice, true, Boolean(initial)), id)
+          if (job.status === 'completed') add(db, 'checked', 'system', artifact(folder, job.draft, choice), id)
           else {
             if (working && !events.working) add(db, 'working', 'runner', { reason: 'Waiting for reply' }, id)
             const status = working ? 'working' : 'uncertain'

@@ -32,8 +32,14 @@ async function cli(...args) {
   return response.result
 }
 
+function sameWorkspace(worktreeId, folder) {
+  if (typeof worktreeId !== 'string') return false
+  const parts = worktreeId.split('::')
+  return parts.length === 2 && parts[0].length > 0 && parts[1] === folder
+}
+
 export function launchId({ outcome, worktreeId }, folder) {
-  if (outcome?.kind !== 'structured' || !worktreeId?.endsWith('::' + folder))
+  if (outcome?.kind !== 'structured' || !sameWorkspace(worktreeId, folder))
     throw Error('Unexpected Orca workspace or surface')
   return outcome.sessionId
 }
@@ -41,7 +47,7 @@ export function launchId({ outcome, worktreeId }, folder) {
 export function matchesWorkspace({ places }, id, folder) {
   const place = places?.[0]
   return Array.isArray(places) && places.length === 1 && place?.hostId === 'local' &&
-    place.orcaSessionId === id && place.worktreeId?.endsWith('::' + folder) === true
+    place.orcaSessionId === id && sameWorkspace(place.worktreeId, folder)
 }
 
 export const orca = {
