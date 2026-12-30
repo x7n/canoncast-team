@@ -19,5 +19,5 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run test:card
-      - run: node --test run-review.test.js synthetic-trial.test.js
+      - run: node --test orca-run.test.js run-review.test.js synthetic-trial.test.js
       - run: node --test setup.test.js

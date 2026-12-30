@@ -313,3 +313,67 @@ independently authorized run has a separate budget and claim.
 
 For a local rehearsal use the Run Review test command above and
 `node --test run-review.test.js`. All model execution in these tests is mocked.
+
+## Execution Plan M1 · isolated Orca prototype
+
+The local synthetic sort trial returned `7,19,42`. Orca 1.4.326 reported a `structured` launch with a
+`sessionId` and a `chat` history with an `orcaSessionId`. The first parser
+expected chat at launch, so the claim became uncertain. The owner reconciled
+the original session via `agent show` and `agent read`. That explains the
+delay between dispatch and verification. The corrected parser is covered by offline fixtures.
+
+The local CLI requests Codex via `agent launch --surface chat`. Orca can
+refuse the request or fall back to a terminal when chat support cannot be
+established or becomes unavailable. A terminal may already be running when
+the adapter rejects its receipt. Inspect the workspace before reconciliation.
+This adapter accepts only a structured chat launch and a matching, untruncated
+Codex chat history. It cannot enforce a sandbox or disable tools via this flag.
+
+| CLI result | Trial observation | Offline coverage |
+| --- | --- | --- |
+| `agent launch` | Observed `outcome.kind=structured`, `outcome.sessionId` and `worktreeId` live. Raw receipt was not archived. | Synthetic success, wrong workspace and terminal fixtures exercise the corrected parser. |
+| `agent show` | Recovery used one local `places[]` entry with matching `orcaSessionId` and `worktreeId`. Raw show response was not archived. | Synthetic single, missing, ambiguous, remote and mismatched places. |
+| `agent read` | Observed a `result` with `kind=chat`, `state=done`, `limited=false` and two messages. | Synthetic replay and negative cases. |
+
+New recoveries mark the session header in the normalized stream so a refresh
+after SQLite rollback restores the recovery source before verification. The
+original trial retains its committed recovery row and original stream. Only a
+single complete header, final answer and turn completion with no trailing
+bytes can be verified.
+
+Exercise the adapter offline on a supported Node version with
+`node --test orca-run.test.js`. This replays a synthetic chat, checks the
+output revision and regenerates the Markdown from the trace in memory.
+It needs no Orca installation, core checkout or provider key.
+
+For a separately authorized live exercise, use a trusted local Orca installation
+with Codex chat already signed in. Run from this checkout on a machine where
+registering an empty folder is safe. No setup scripts or automatic actions should
+be configured. The prompt requests no tools. Workspace isolation is a fresh
+directory, not an OS sandbox. Only synthetic data belongs here.
+
+```sh
+parent=$(mktemp -d)
+run="$parent/sort"
+node orca-run.js start "$run"
+node orca-run.js refresh "$run"
+node orca-run.js plan "$run"
+```
+
+Start once. It creates a private run directory, registers its empty workspace
+in local Orca and requests one chat. Keep the directory and registered folder
+for inspection. Repeat refresh or plan while working. Both reconcile the
+same attempt and work offline after completion. Each new directory starts a
+separate exercise. Never retry an ambiguous launch. If the launch process
+ended without saving its session ID, refresh first. Only if the original UUID
+is independently known, use `node orca-run.js recover "$run" UUID`. Recovery
+requires an empty stream, local matching workspace and complete matching
+single-turn history. Partial streams or ambiguous evidence require manual review.
+
+The standalone CLI uses the resolved-job runner with a fixed synthetic scope.
+The task, criteria and claim commit together before any Orca command.
+The session ID maps to the runner thread. Completed chat history becomes
+normalized runner events in events.jsonl. The delivery ledger records local
+observation times and an automated exact-match verdict bound to the output
+revision. Dispatch means a durable claim. The thread event mirrors the session
+reference. No reviewer, notification, live pilot route or deployment is involved.
