@@ -128,11 +128,13 @@ export async function implementation(path, { live = false, resume = false, adapt
     }
 
     async function collect() {
-      const { receipt, choice } = state()
+      const { receipt, choice, ref } = state()
       if (!receipt?.thread) return
       let result
-      let matches = false
-      try { matches = await adapter.matches(receipt.thread, folder) } catch {}
+      let matches = receipt.status === 'completed' && receipt.thread === ref
+      if (!matches) {
+        try { matches = await adapter.matches(receipt.thread, folder) } catch {}
+      }
       if (!matches) {
         uncertain('Workspace or session could not be verified')
         return

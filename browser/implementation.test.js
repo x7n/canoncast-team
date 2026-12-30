@@ -235,3 +235,24 @@ test('deeply nested JSON fails both checks and remains reviewable on restart', a
   assert.equal(review.match(/FAIL · /g)?.length, 2)
   assert.equal(await post(next.reviewer, action(review, 'rework')), 303)
 })
+
+test('restart reconciles a flushed session-bound answer after SQLite rollback offline', async t => {
+  const dir = directory(t)
+  const run = await open(t, dir)
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  const db = new DatabaseSync(join(dir, 'decision.sqlite'))
+  db.exec(`CREATE TRIGGER fail BEFORE INSERT ON delivery_events WHEN new.kind='checked'
+    BEGIN SELECT RAISE(ROLLBACK, 'forced rollback'); END`)
+  assert.equal(await post(run.operator, 'dispatch'), 303)
+  await new Promise(resolve => run.server.close(resolve))
+  assert.equal(db.prepare("SELECT count(*) AS n FROM delivery_events WHERE kind='completed'").get().n, 0)
+  db.exec('DROP TRIGGER fail')
+  db.close()
+  let calls = 0
+  const offline = () => { calls++; throw Error('offline') }
+  const next = await open(t, dir, { resume: true, adapter: { matches: offline, launch: offline, read: offline } })
+  assert.equal(await post(next.operator, 'check'), 303)
+  assert.equal(calls, 0)
+  assert.match(await html(next.reviewer), /Accept this revision/)
+})
