@@ -375,3 +375,32 @@ for (const name of ['layout.json', 'layout.json.tmp']) test('reject runner-creat
   assert.match(await html(run.operator), /Reconcile claim/)
   assert.doesNotMatch(await html(run.reviewer), /Accept this revision/)
 })
+
+test('a newer unfinished check cannot starve browser completion', async t => {
+  const dir = directory(t)
+  let prompt
+  const adapter = {
+    launch(folder, text) { prompt = text; return '00000000-0000-0000-0000-000000000001' },
+    matches: () => true,
+    read: id => ({ orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'working' }),
+  }
+  const run = await open(t, dir, { adapter })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  await post(run.operator, 'dispatch')
+  const checks = []
+  for (let n = 0; n < 3; n++) {
+    const entered = Promise.withResolvers()
+    const release = Promise.withResolvers()
+    adapter.read = id => { entered.resolve(id); return release.promise }
+    const response = post(run.operator, 'check')
+    checks.push({ response, release, id: await entered.promise })
+  }
+  for (const { response, release, id } of checks) {
+    release.resolve({ orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done', limited: false,
+      entries: [{ kind: 'message', role: 'user', text: prompt },
+        { kind: 'message', role: 'assistant', text: '["application","interview"]' }] })
+    assert.equal(await response, 303)
+    assert.match(await html(run.reviewer), /Accept this revision/)
+  }
+})

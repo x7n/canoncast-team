@@ -187,6 +187,7 @@ export async function refresh(dir, adapter = orca, recoverId) {
     let poll
     if (receipt.status === 'started' && !recoverId) {
       db.exec('CREATE TABLE IF NOT EXISTS orca_poll(run TEXT PRIMARY KEY, seq INTEGER NOT NULL) STRICT')
+      db.exec('CREATE TABLE IF NOT EXISTS orca_applied(run TEXT PRIMARY KEY, seq INTEGER NOT NULL) STRICT')
       poll = db.prepare(`INSERT INTO orca_poll VALUES(?, 1)
         ON CONFLICT(run) DO UPDATE SET seq=seq+1 RETURNING seq`).get(runId).seq
     }
@@ -213,7 +214,8 @@ export async function refresh(dir, adapter = orca, recoverId) {
     const current = inspect(dir, file, ledger)
     if (current.thread !== receipt.thread) throw Error('Changed session')
     if (poll && current.status === 'started' &&
-        db.prepare('SELECT seq FROM orca_poll WHERE run=?').get(runId).seq !== poll) {
+        !db.prepare(`INSERT INTO orca_applied VALUES(?, ?)
+          ON CONFLICT(run) DO UPDATE SET seq=excluded.seq WHERE seq < excluded.seq`).run(runId, poll).changes) {
       db.exec('COMMIT')
       return ledger
     }

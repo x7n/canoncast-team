@@ -317,3 +317,16 @@ test('a literal delimiter inside the expected directory is part of the path', ()
   assert.equal(launchId({ outcome: { kind: 'structured', sessionId: 'ref' }, worktreeId }, folder), 'ref')
   assert.ok(matchesWorkspace({ places: [{ hostId: 'local', orcaSessionId: 'ref', worktreeId }] }, 'ref', folder))
 })
+
+test('a newer unfinished poll cannot starve successful CLI reconciliation', async t => {
+  const { dir, adapter, result } = fixture(t)
+  await start(dir, adapter)
+  result.state = 'done'
+  const pending = Promise.withResolvers()
+  const first = refresh(dir, adapter)
+  const later = refresh(dir, { ...adapter, read: () => pending.promise })
+  const events = await first
+  pending.resolve(result)
+  assert.deepEqual(await later, events)
+  assert.equal(events.at(-1).detail.verdict, 'accept')
+})
