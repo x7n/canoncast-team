@@ -155,10 +155,13 @@ export function reply(result, id, prompt = pin.prompt) {
 export async function refresh(dir, adapter = orca, recoverId) {
   const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: false })
   try {
-    db.exec('PRAGMA busy_timeout=5000')
+    // Keep both reads of the initial stream under the writer lock. Release it
+    // before calling Orca and inspect again under lock before appending.
+    db.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
     const before = checked(db)
     const file = join(dir, job.id.replaceAll(':', '-'), 'events.jsonl')
     const receipt = inspect(dir, file, before)
+    db.exec('COMMIT')
     if (recoverId && (!session.test(recoverId) || receipt.status !== 'unknown' ||
         !before.some(e => e.kind === 'uncertain') || before.some(e => e.kind === 'session') ||
         !await adapter.matches(recoverId, join(dir, 'workspace')))) throw Error('Unsafe recovery')

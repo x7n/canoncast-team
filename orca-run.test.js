@@ -189,3 +189,30 @@ test('latest read controls pending status while preserving initial uncertainty',
     assert.deepEqual(await refresh(dir, source), events)
   }
 })
+
+test('refresh waits for another process to finish a partial stream write', async t => {
+  const { spawn } = await import('node:child_process')
+  const { once } = await import('node:events')
+  const { completion } = await import('./orca-run.js')
+  const { dir, adapter } = fixture(t)
+  await start(dir, adapter)
+  const writer = spawn(process.execPath, ['--input-type=module', '-e', `
+    import { DatabaseSync } from 'node:sqlite'
+    import { appendFileSync } from 'node:fs'
+    const [dbPath, file, tail] = process.argv.slice(1)
+    const db = new DatabaseSync(dbPath)
+    db.exec('BEGIN IMMEDIATE')
+    appendFileSync(file, tail.slice(0, 5))
+    console.log('writing')
+    setTimeout(() => {
+      appendFileSync(file, tail.slice(5))
+      db.exec('COMMIT')
+      db.close()
+    }, 250)
+  `, join(dir, 'decision.sqlite'), stream(dir), completion('7,19,42')])
+  const exit = once(writer, 'exit')
+  await Promise.race([once(writer.stdout, 'data'), exit.then(() => { throw Error('Early exit') })])
+  const events = await refresh(dir, {})
+  assert.equal((await exit)[0], 0)
+  assert.equal(events.at(-1).detail.verdict, 'accept')
+})
