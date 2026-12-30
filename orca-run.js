@@ -34,8 +34,9 @@ async function cli(...args) {
 
 function sameWorkspace(worktreeId, folder) {
   if (typeof worktreeId !== 'string') return false
-  const parts = worktreeId.split('::')
-  return parts.length === 2 && parts[0].length > 0 && parts[1] === folder
+  // Only the first delimiter separates the repository ID from the full path.
+  const separator = worktreeId.indexOf('::')
+  return separator > 0 && worktreeId.slice(separator + 2) === folder
 }
 
 export function launchId({ outcome, worktreeId }, folder) {

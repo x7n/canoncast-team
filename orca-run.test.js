@@ -310,3 +310,10 @@ test('workspace IDs cannot hide a different prefix behind a second delimiter', (
   assert.throws(() => launchId({ outcome: { kind: 'structured' }, worktreeId }, folder))
   assert.equal(matchesWorkspace({ places: [{ hostId: 'local', orcaSessionId: 'ref', worktreeId }] }, 'ref', folder), false)
 })
+
+test('a literal delimiter inside the expected directory is part of the path', () => {
+  const folder = '/tmp/trial::1/run/workspace'
+  const worktreeId = 'repo::' + folder
+  assert.equal(launchId({ outcome: { kind: 'structured', sessionId: 'ref' }, worktreeId }, folder), 'ref')
+  assert.ok(matchesWorkspace({ places: [{ hostId: 'local', orcaSessionId: 'ref', worktreeId }] }, 'ref', folder))
+})
