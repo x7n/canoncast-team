@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { appendFileSync, fstatSync, fsyncSync, mkdirSync, readFileSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -20,10 +21,13 @@ const pin = {
   steps: ['Pin task', 'Launch one chat', 'Observe reply', 'Verify output'],
 }
 
-function cli(...args) {
+const execute = promisify(execFile)
+
+async function cli(...args) {
   const { HOME, PATH } = process.env
-  const response = JSON.parse(execFileSync('orca', [...args, '--environment', 'local', '--json'],
-    { env: { HOME, PATH }, timeout: 30000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }))
+  const { stdout } = await execute('orca', [...args, '--environment', 'local', '--json'],
+    { env: { HOME, PATH }, timeout: 30000, encoding: 'utf8' })
+  const response = JSON.parse(stdout)
   if (!response.ok) throw Error('Orca command failed')
   return response.result
 }
@@ -41,14 +45,14 @@ export function matchesWorkspace({ places }, id, folder) {
 }
 
 export const orca = {
-  launch(folder, prompt, kind = 'folder') {
-    cli('repo', 'add', '--kind', kind, '--path', folder)
-    const response = cli('agent', 'launch', '--worktree', 'path:' + folder,
+  async launch(folder, prompt, kind = 'folder') {
+    await cli('repo', 'add', '--kind', kind, '--path', folder)
+    const response = await cli('agent', 'launch', '--worktree', 'path:' + folder,
       '--agent', 'codex', '--surface', 'chat', '--prompt', prompt)
     return launchId(response, folder)
   },
-  matches(id, folder) {
-    return matchesWorkspace(cli('agent', 'show', 'orca_session_id:' + id), id, folder)
+  async matches(id, folder) {
+    return matchesWorkspace(await cli('agent', 'show', 'orca_session_id:' + id), id, folder)
   },
   read(id) {
     return cli('agent', 'read', 'orca_session_id:' + id, '--limit', '100')

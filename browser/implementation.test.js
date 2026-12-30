@@ -164,3 +164,53 @@ test('restart rejects unbound pending observations', async t => {
   db.close()
   await assert.rejects(implementation(dir, { resume: true }), /Inconsistent Delivery ledger/)
 })
+
+test('slow Orca read leaves reviewer responsive and a long valid answer remains reviewable', async t => {
+  const { orca } = await import('../orca-run.js')
+  const { dirname } = await import('node:path')
+  const { setTimeout: delay } = await import('node:timers/promises')
+  const dir = directory(t)
+  const root = dirname(dir)
+  const ready = join(root, 'reading')
+  const release = join(root, 'release')
+  const id = '00000000-0000-0000-0000-000000000001'
+  const output = ' '.repeat(4097) + '["application","interview"]'
+  const adapter = {
+    launch(folder, prompt) {
+      const chat = { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'done', limited: false,
+        entries: [{ kind: 'message', role: 'user', text: prompt }, { kind: 'message', role: 'assistant', text: output }] }
+      writeFileSync(join(root, 'orca'), `#!/usr/bin/env node
+        const fs = require('node:fs')
+        fs.writeFileSync(${JSON.stringify(ready)}, '')
+        const timer = setInterval(() => {
+          if (fs.existsSync(${JSON.stringify(release)})) {
+            clearInterval(timer)
+            console.log(JSON.stringify(${JSON.stringify({ ok: true, result: chat })}))
+          }
+        }, 10)
+        setTimeout(() => process.exit(1), 5000).unref()
+      `, { mode: 0o700 })
+      return id
+    },
+    matches: () => true,
+    read: orca.read,
+  }
+  const { operator, reviewer } = await open(t, dir, { adapter })
+  await post(operator, 'share')
+  await post(reviewer, 'application')
+  const path = process.env.PATH
+  process.env.PATH = root + ':' + path
+  try {
+    const dispatch = post(operator, 'dispatch')
+    for (let i = 0; i < 200 && !existsSync(ready); i++) await delay(10)
+    assert.ok(existsSync(ready))
+    assert.match(await html(reviewer), /Observed trace/)
+    assert.equal(await post(operator, 'dispatch'), 409)
+    writeFileSync(release, '')
+    assert.equal(await dispatch, 303)
+    assert.match(await html(reviewer), /Accept this revision/)
+    assert.equal(readFileSync(join(dir, 'workspace/layout.json'), 'utf8'), output)
+  } finally {
+    process.env.PATH = path
+  }
+})

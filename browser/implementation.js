@@ -146,7 +146,7 @@ export async function implementation(path, { live = false, resume = false, adapt
         if (current.receipt.thread !== receipt.thread) throw Error('Changed session')
         if (!events.session) add(db, 'session', 'runner', { id: receipt.thread }, id)
         const text = reply(result, receipt.thread, runnerPrompt(choice))
-        if (current.receipt.status === 'started' && text && text.length <= 4096)
+        if (current.receipt.status === 'started' && text)
           appendFileSync(stream, completion(text), { flush: true })
         const job = inspect(dir, stream, [], current.view)
         const working = result?.orcaSessionId === receipt.thread && result.state === 'working'
