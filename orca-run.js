@@ -169,6 +169,14 @@ export async function refresh(dir, adapter = orca, recoverId) {
     const before = checked(db)
     const file = join(dir, job.id.replaceAll(':', '-'), 'events.jsonl')
     const receipt = inspect(dir, file, before)
+    // A sequence shared by CLI processes orders pending polls, even when the
+    // latest poll repeats the previous state and adds no new trace event.
+    let poll
+    if (receipt.status === 'started' && !recoverId) {
+      db.exec('CREATE TABLE IF NOT EXISTS orca_poll(run TEXT PRIMARY KEY, seq INTEGER NOT NULL) STRICT')
+      poll = db.prepare(`INSERT INTO orca_poll VALUES(?, 1)
+        ON CONFLICT(run) DO UPDATE SET seq=seq+1 RETURNING seq`).get(runId).seq
+    }
     db.exec('COMMIT')
     if (recoverId && (!session.test(recoverId) || receipt.status !== 'unknown' ||
         !before.some(e => e.kind === 'uncertain') || before.some(e => e.kind === 'session') ||
@@ -191,6 +199,11 @@ export async function refresh(dir, adapter = orca, recoverId) {
     const ledger = checked(db)
     const current = inspect(dir, file, ledger)
     if (current.thread !== receipt.thread) throw Error('Changed session')
+    if (poll && !draft && current.status === 'started' &&
+        db.prepare('SELECT seq FROM orca_poll WHERE run=?').get(runId).seq !== poll) {
+      db.exec('COMMIT')
+      return ledger
+    }
     if ((recoverId || current.status === 'started') && draft !== undefined) {
       // Keep provenance in the same durable stream as the recovered answer.
       // A rollback can then replay both together without another Orca call.

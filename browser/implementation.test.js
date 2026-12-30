@@ -256,3 +256,26 @@ test('restart reconciles a flushed session-bound answer after SQLite rollback of
   assert.equal(calls, 0)
   assert.match(await html(next.reviewer), /Accept this revision/)
 })
+
+test('out-of-order working response cannot hide a newer failed session observation', async t => {
+  const dir = directory(t)
+  const pending = Promise.withResolvers()
+  const entered = Promise.withResolvers()
+  const adapter = {
+    launch: () => '00000000-0000-0000-0000-000000000001',
+    matches: () => true,
+    read: id => ({ orcaSessionId: id, state: 'working' }),
+  }
+  const run = await open(t, dir, { adapter })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  await post(run.operator, 'dispatch')
+  adapter.read = id => { entered.resolve(id); return pending.promise }
+  const first = post(run.operator, 'check')
+  const id = await entered.promise
+  adapter.read = () => ({ orcaSessionId: id, state: 'failed' })
+  assert.equal(await post(run.operator, 'check'), 303)
+  pending.resolve({ orcaSessionId: id, state: 'working' })
+  assert.equal(await first, 303)
+  assert.match(await html(run.reviewer), /Reconcile claim/)
+})

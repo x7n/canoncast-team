@@ -246,3 +246,14 @@ test('ordinary refresh cannot read or verify a session in a different workspace'
   assert.equal(completed.at(-1).detail.verdict, 'accept')
   assert.deepEqual(await refresh(dir, {}), completed)
 })
+
+test('a delayed working response cannot supersede a newer failed poll', async t => {
+  const { dir, adapter, result } = fixture(t)
+  await start(dir, adapter)
+  const pending = Promise.withResolvers()
+  const first = refresh(dir, { ...adapter, read: () => pending.promise })
+  const latest = await refresh(dir, { ...adapter, read: () => ({ ...result, state: 'failed' }) })
+  pending.resolve(result)
+  assert.deepEqual(await first, latest)
+  assert.match(render(latest), /^# .* · uncertain\n/)
+})

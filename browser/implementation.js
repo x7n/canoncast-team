@@ -127,20 +127,24 @@ export async function implementation(path, { live = false, resume = false, adapt
       add(db, kind, 'system', { status: 'uncertain', reason }, id)
     }
 
+    let latestCheck = 0
     async function collect() {
       const { receipt, choice, ref } = state()
       if (!receipt?.thread) return
+      const check = ++latestCheck
       let result
       let matches = receipt.status === 'completed' && receipt.thread === ref
       if (!matches) {
         try { matches = await adapter.matches(receipt.thread, folder) } catch {}
       }
+      if (check !== latestCheck) return
       if (!matches) {
         uncertain('Workspace or session could not be verified')
         return
       }
       if (receipt.status === 'started') {
         try { result = await adapter.read(receipt.thread, choice) } catch {}
+        if (check !== latestCheck && !reply(result, receipt.thread, runnerPrompt(choice))) return
       }
       db.exec('BEGIN IMMEDIATE')
       try {
