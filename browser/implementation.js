@@ -144,7 +144,7 @@ export async function implementation(path, { live = false, resume = false, adapt
       }
       if (receipt.status === 'started') {
         try { result = await adapter.read(receipt.thread, choice) } catch {}
-        if (check !== latestCheck && !reply(result, receipt.thread, runnerPrompt(choice))) return
+        if (check !== latestCheck) return
       }
       db.exec('BEGIN IMMEDIATE')
       try {

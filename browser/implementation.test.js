@@ -257,12 +257,13 @@ test('restart reconciles a flushed session-bound answer after SQLite rollback of
   assert.match(await html(next.reviewer), /Accept this revision/)
 })
 
-test('out-of-order working response cannot hide a newer failed session observation', async t => {
+for (const state of ['working', 'done']) test('delayed ' + state + ' cannot hide a newer failed session', async t => {
   const dir = directory(t)
   const pending = Promise.withResolvers()
   const entered = Promise.withResolvers()
+  let prompt
   const adapter = {
-    launch: () => '00000000-0000-0000-0000-000000000001',
+    launch(folder, text) { prompt = text; return '00000000-0000-0000-0000-000000000001' },
     matches: () => true,
     read: id => ({ orcaSessionId: id, state: 'working' }),
   }
@@ -275,7 +276,9 @@ test('out-of-order working response cannot hide a newer failed session observati
   const id = await entered.promise
   adapter.read = () => ({ orcaSessionId: id, state: 'failed' })
   assert.equal(await post(run.operator, 'check'), 303)
-  pending.resolve({ orcaSessionId: id, state: 'working' })
+  pending.resolve({ orcaSessionId: id, state, kind: 'chat', agent: 'codex', limited: false,
+    entries: [{ kind: 'message', role: 'user', text: prompt },
+      { kind: 'message', role: 'assistant', text: '["application","interview"]' }] })
   assert.equal(await first, 303)
   assert.match(await html(run.reviewer), /Reconcile claim/)
 })

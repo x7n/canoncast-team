@@ -36,9 +36,9 @@ test('commit before launch, resume once and replay offline', async t => {
   assert.ok((await start(dir, adapter)).some(e => e.kind === 'working'))
   await assert.rejects(start(dir, adapter), /EEXIST/)
   result.state = 'done'
-  const [events, duplicate] = await Promise.all([refresh(dir, adapter), refresh(dir, adapter)])
+  const [earlier, events] = await Promise.all([refresh(dir, adapter), refresh(dir, adapter)])
   assert.equal(events.at(-1).detail.verdict, 'accept')
-  assert.deepEqual(events, duplicate)
+  assert.deepEqual(earlier, events.slice(0, earlier.length))
   assert.deepEqual(await refresh(dir, {}), events)
 })
 
@@ -247,13 +247,13 @@ test('ordinary refresh cannot read or verify a session in a different workspace'
   assert.deepEqual(await refresh(dir, {}), completed)
 })
 
-test('a delayed working response cannot supersede a newer failed poll', async t => {
+for (const state of ['working', 'done']) test('delayed ' + state + ' cannot supersede a newer failed poll', async t => {
   const { dir, adapter, result } = fixture(t)
   await start(dir, adapter)
   const pending = Promise.withResolvers()
   const first = refresh(dir, { ...adapter, read: () => pending.promise })
   const latest = await refresh(dir, { ...adapter, read: () => ({ ...result, state: 'failed' }) })
-  pending.resolve(result)
+  pending.resolve({ ...result, state })
   assert.deepEqual(await first, latest)
   assert.match(render(latest), /^# .* · uncertain\n/)
 })

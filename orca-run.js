@@ -201,7 +201,7 @@ export async function refresh(dir, adapter = orca, recoverId) {
     const ledger = checked(db)
     const current = inspect(dir, file, ledger)
     if (current.thread !== receipt.thread) throw Error('Changed session')
-    if (poll && !draft && current.status === 'started' &&
+    if (poll && current.status === 'started' &&
         db.prepare('SELECT seq FROM orca_poll WHERE run=?').get(runId).seq !== poll) {
       db.exec('COMMIT')
       return ledger
