@@ -283,3 +283,12 @@ test('array launch ID leaves an empty recoverable claim', async t => {
   const events = await refresh(dir, adapter, result.orcaSessionId)
   assert.equal(events.at(-1).detail.verdict, 'accept')
 })
+
+test('a different agent or terminal cannot report a working chat', async t => {
+  const { dir, adapter, result } = fixture(t)
+  await start(dir, adapter)
+  for (const change of [{ agent: 'other' }, { kind: 'terminal' }]) {
+    const events = await refresh(dir, { ...adapter, read: () => ({ ...result, ...change }) })
+    assert.match(render(events), /^# .* · uncertain\n/)
+  }
+})

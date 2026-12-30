@@ -151,9 +151,13 @@ function checked(db) {
   return events
 }
 
+export function sessionState(result, id) {
+  if (result?.orcaSessionId === id && result?.kind === 'chat' && result.agent === 'codex') return result.state
+}
+
 export function reply(result, id, prompt = pin.prompt) {
-  if (!result || result.orcaSessionId !== id || result.kind !== 'chat' || result.agent !== 'codex' ||
-      result.limited !== false || result.state !== 'done' || result.entries?.length !== 2) return
+  if (sessionState(result, id) !== 'done' ||
+      result.limited !== false || result.entries?.length !== 2) return
   if (!Array.isArray(result.entries)) return
   const [input, output] = result.entries
   if (input?.kind === 'message' && input.role === 'user' && input.text === prompt &&
@@ -212,7 +216,7 @@ export async function refresh(dir, adapter = orca, recoverId) {
       const prefix = recoverId ? header(id, true) : ''
       appendFileSync(file, prefix + completion(draft), { flush: true })
     }
-    const state = result?.orcaSessionId === id ? result?.state : undefined
+    const state = result?.state === 'unavailable' ? 'unavailable' : sessionState(result, id)
     const events = finish(db, inspect(dir, file, ledger), state)
     db.exec('COMMIT')
     return events

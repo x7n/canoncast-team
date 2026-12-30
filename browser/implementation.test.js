@@ -79,7 +79,7 @@ test('read only original session after restart and reject invalid content withou
       prompt = text
       return id
     },
-    read: () => ({ orcaSessionId: id, state: 'working' }),
+    read: () => ({ orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'working' }),
   }
   const run = await open(t, dir, { adapter })
   await post(run.operator, 'share')
@@ -129,7 +129,7 @@ test('only one server owns a run and mismatched sessions cannot be read', async 
     read(id) {
       reads++
       if (reads === 1) throw Error('offline')
-      return { orcaSessionId: id, state: 'working' }
+      return { orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'working' }
     },
   }
   const run = await open(t, dir, { adapter })
@@ -145,6 +145,9 @@ test('only one server owns a run and mismatched sessions cannot be read', async 
   await post(run.operator, 'check')
   assert.equal(reads, 2)
   assert.match(await html(run.operator), /Working/)
+  adapter.read = id => ({ orcaSessionId: id, kind: 'terminal', agent: 'codex', state: 'working' })
+  await post(run.operator, 'check')
+  assert.match(await html(run.operator), /Reconcile claim/)
 })
 
 test('restart rejects unbound pending observations', async t => {
@@ -152,7 +155,7 @@ test('restart rejects unbound pending observations', async t => {
   const adapter = {
     launch: () => '00000000-0000-0000-0000-000000000001',
     matches: () => true,
-    read: id => ({ orcaSessionId: id, state: 'working' }),
+    read: id => ({ orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'working' }),
   }
   const run = await open(t, dir, { adapter })
   await post(run.operator, 'share')
@@ -265,7 +268,7 @@ for (const state of ['working', 'done']) test('delayed ' + state + ' cannot hide
   const adapter = {
     launch(folder, text) { prompt = text; return '00000000-0000-0000-0000-000000000001' },
     matches: () => true,
-    read: id => ({ orcaSessionId: id, state: 'working' }),
+    read: id => ({ orcaSessionId: id, kind: 'chat', agent: 'codex', state: 'working' }),
   }
   const run = await open(t, dir, { adapter })
   await post(run.operator, 'share')

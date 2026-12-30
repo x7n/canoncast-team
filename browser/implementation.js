@@ -6,7 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { DecisionGate } from '../server.js'
 import { briefJob, dispatchResolved, initializeJobs } from '../dispatch.js'
 import { deliverySchema, draftRevision, observe } from '../delivery.js'
-import { completion, header, inspect, orca, pendingStatus, reply, session } from '../orca-run.js'
+import { completion, header, inspect, orca, pendingStatus, reply, session, sessionState } from '../orca-run.js'
 import { privateHandoff, question } from './handoff.js'
 import { escape, names, options, row } from './views.js'
 
@@ -156,7 +156,7 @@ export async function implementation(path, { live = false, resume = false, adapt
         if (current.receipt.status === 'started' && text)
           appendFileSync(stream, completion(text), { flush: true })
         const job = inspect(dir, stream, [], current.view)
-        const working = result?.orcaSessionId === receipt.thread && result.state === 'working'
+        const working = sessionState(result, receipt.thread) === 'working'
         if (!events.completed) {
           observe(db, runId, job, working)
           if (job.status === 'completed') add(db, 'checked', 'system', artifact(folder, job.draft, choice, true), id)
