@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, fsyncSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { DecisionGate } from '../server.js'
@@ -34,6 +34,9 @@ const fixture = {
 
 function artifact(folder, text, choice, create) {
   if (!lstatSync(folder).isDirectory()) throw Error('Changed workspace')
+  if (!lstatSync(join(folder, '.git')).isDirectory() ||
+      readdirSync(folder).some(name => !['.git', 'layout.json'].includes(name)))
+    throw Error('Unexpected workspace contents')
   const path = join(folder, 'layout.json')
   if (create && !existsSync(path)) writeFileSync(path, text, { flag: 'wx', mode: 0o600, flush: true })
   if (!lstatSync(path).isFile() || !readFileSync(path).equals(Buffer.from(text))) throw Error('Changed artifact')

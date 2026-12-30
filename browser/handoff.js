@@ -107,7 +107,12 @@ export async function handoff(dir, data, runner = simulate) {
 export async function privateHandoff(enabled, close, handle) {
   const operatorKey = randomUUID()
   const reviewerKey = randomUUID()
+  // A disconnected request can outlive its socket. Keep the run lock until
+  // every handler has settled, including an outstanding launch.
+  let active = 0
+  let closed = false
   const server = createServer(async (req, res) => {
+    active++
     function send(status, text = '', type = 'text/plain') {
       res.writeHead(status, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store',
         'Referrer-Policy': 'same-origin', 'Content-Security-Policy':
@@ -129,9 +134,15 @@ export async function privateHandoff(enabled, close, handle) {
       send(303)
     } catch {
       send(500, 'Run unavailable')
+    } finally {
+      active--
+      if (closed && !active) close()
     }
   })
-  server.once('close', close)
+  server.once('close', () => {
+    closed = true
+    if (!active) close()
+  })
   await new Promise((resolve, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', resolve)

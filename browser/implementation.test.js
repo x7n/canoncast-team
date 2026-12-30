@@ -285,3 +285,42 @@ for (const state of ['working', 'done']) test('delayed ' + state + ' cannot hide
   assert.equal(await first, 303)
   assert.match(await html(run.reviewer), /Reconcile claim/)
 })
+
+test('additional workspace files invalidate review and block a stale acceptance', async t => {
+  const dir = directory(t)
+  const run = await open(t, dir)
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  await post(run.operator, 'dispatch')
+  const accept = action(await html(run.reviewer), 'accept')
+  writeFileSync(join(dir, 'workspace', 'other.txt'), 'unexpected')
+  assert.equal(await post(run.reviewer, accept), 500)
+  assert.equal((await fetch(run.operator)).status, 500)
+})
+
+test('disconnected launch retains ownership until its handler settles', async t => {
+  const dir = directory(t)
+  const entered = Promise.withResolvers()
+  const release = Promise.withResolvers()
+  const run = await open(t, dir, { adapter: {
+    launch() { entered.resolve(); return release.promise },
+    matches: () => false,
+  } })
+  await post(run.operator, 'share')
+  await post(run.reviewer, 'application')
+  const controller = new AbortController()
+  const request = fetch(run.operator + 'dispatch', { method: 'POST', signal: controller.signal,
+    headers: { origin: new URL(run.operator).origin } }).catch(e => e.name)
+  await entered.promise
+  controller.abort()
+  assert.equal(await request, 'AbortError')
+  await new Promise(resolve => run.server.close(resolve))
+  try {
+    await assert.rejects(implementation(dir, { resume: true }), /locked/)
+  } finally {
+    release.resolve('00000000-0000-0000-0000-000000000001')
+  }
+  await new Promise(resolve => setImmediate(resolve))
+  const next = await open(t, dir, { resume: true })
+  assert.equal(await post(next.operator, 'dispatch'), 409)
+})
