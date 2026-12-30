@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { appendFileSync, fstatSync, fsyncSync, mkdirSync, readFileSync, writeSync } from 'node:fs'
+import { appendFileSync, fstatSync, fsyncSync, mkdirSync, readFileSync, realpathSync, writeSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
@@ -114,6 +114,7 @@ export function inspect(dir, file, events, resolved = view) {
 // A new directory is a new authorization. No launch path exists on resume.
 export async function start(dir, adapter = orca) {
   mkdirSync(dir, { mode: 0o700 })
+  dir = realpathSync(dir)
   const folder = join(dir, 'workspace')
   mkdirSync(folder, { mode: 0o700 })
   await dispatchResolved(dir, view, async (job, cwd, fd, prompt) => {
@@ -161,6 +162,7 @@ export function reply(result, id, prompt = pin.prompt) {
 }
 
 export async function refresh(dir, adapter = orca, recoverId) {
+  dir = realpathSync(dir)
   const db = new DatabaseSync(join(dir, 'decision.sqlite'), { readOnly: false })
   try {
     // Keep both reads of the initial stream under the writer lock. Release it

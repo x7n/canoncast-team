@@ -257,3 +257,18 @@ test('a delayed working response cannot supersede a newer failed poll', async t 
   assert.deepEqual(await first, latest)
   assert.match(render(latest), /^# .* · uncertain\n/)
 })
+
+test('workspace checks use the physical run path through symlinks', async t => {
+  const { realpathSync, symlinkSync } = await import('node:fs')
+  const { dir, adapter, result } = fixture(t)
+  const alias = dir + '-alias'
+  symlinkSync(dir, alias, 'dir')
+  const launch = adapter.launch
+  let workspace
+  adapter.launch = (folder, prompt) => { workspace = folder; return launch(folder, prompt) }
+  adapter.matches = (id, folder) => folder === workspace
+  await start(dir, adapter)
+  assert.equal(workspace, join(realpathSync(dir), 'workspace'))
+  result.state = 'done'
+  assert.equal((await refresh(alias, adapter)).at(-1).detail.verdict, 'accept')
+})
